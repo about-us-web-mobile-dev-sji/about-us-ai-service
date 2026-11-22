@@ -1,0 +1,43 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.chat.application.use_cases.commands.send_message.send_message import (
+    SendMessage,
+)
+from app.chat.infrastructure.api.dependencies import get_send_message
+from app.chat.infrastructure.api.dto.chat_request import (
+    ChatMessageResponse,
+    ChatRequest,
+    ChatResponse,
+)
+from app.chat.infrastructure.llm.chat_model_error import ChatModelError
+from app.shared.infrastructure.security import authenticate_internal_service
+
+router = APIRouter()
+
+
+@router.post(
+    "/chat",
+    response_model=ChatResponse,
+    responses={
+        401: {"description": "Jeton interne absent ou invalide"},
+        502: {"description": "Le fournisseur du modèle n'a pas répondu correctement"},
+        503: {"description": "Le chat n'est pas configuré"},
+    },
+)
+async def chat(
+    request: ChatRequest,
+    _: Annotated[None, Depends(authenticate_internal_service)],
+    use_case: Annotated[SendMessage, Depends(get_send_message)],
+) -> ChatResponse:
+    try:
+        message = await use_case.execute(request.to_entities())
+    except ChatModelError as error:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The chat model could not generate a response",
+        ) from error
+    return ChatResponse(
+        message=ChatMessageResponse(role=message.role, content=message.content)
+    )
