@@ -1,0 +1,19 @@
+# API
+fastapi[standard]
+uvicorn[standard]
+pydantic-settings
+
+# Base de données PostgreSQL
+sqlalchemy[asyncio]
+asyncpg
+alembic
+httpx
+
+# Extraction du texte natif des PDF
+pypdfium2
+
+# Embeddings stockés dans PostgreSQL
+pgvector
+
+# Tests
+pytest
