@@ -9,3 +9,4 @@ class RegisterIndexingRequestInput:
     source_url: str
     document_version: int = 1
     mime_type: str | None = None
+    nom: str | None = None

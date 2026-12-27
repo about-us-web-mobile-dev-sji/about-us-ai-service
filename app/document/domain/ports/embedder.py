@@ -10,3 +10,7 @@ class Embedder(Protocol):
     async def embed(self, texts: list[str]) -> list[list[float]]:
         """Un vecteur de EMBEDDING_DIMENSIONS nombres par texte, dans le même ordre."""
         ...
+
+    async def embed_query(self, text: str) -> list[float]:
+        """Vectorise une question avec le type de tâche RETRIEVAL_QUERY."""
+        ...

@@ -33,10 +33,19 @@ class FakeSession:
         self.inserted = inserted
         self.existing_payload = existing_payload
         self.committed = False
+        self.inserted_payloads = []
 
     async def execute(self, statement):
         if statement.table.name != "resource_event_inbox":
             raise AssertionError("Unexpected table in inbox insert")
+        payload = next(
+            value
+            for key, value in statement._values.items()
+            if key.name == "payload"
+        )
+        self.inserted_payloads.append(
+            payload.value if hasattr(payload, "value") else payload
+        )
         request_id = UUID(int=1) if self.inserted else None
         return SimpleNamespace(scalar_one_or_none=lambda: request_id)
 
@@ -158,6 +167,14 @@ class ResourcesEndpointTests(unittest.TestCase):
             {"resourceId": RESOURCE_ID, "version": 2, "status": "accepted"},
         )
         self.assertTrue(session.committed)
+
+    def test_stores_the_file_name_for_chat_references(self) -> None:
+        session = FakeSession()
+
+        response = self.post(session, body(nom="Règlement.pdf"))
+
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(session.inserted_payloads[0]["nom"], "Règlement.pdf")
 
     def test_same_resource_and_version_is_a_duplicate_even_with_a_new_link(self) -> None:
         session = FakeSession(inserted=False, existing_payload=self.stored_payload())

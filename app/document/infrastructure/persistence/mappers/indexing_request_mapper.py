@@ -16,6 +16,7 @@ class IndexingRequestMapper:
             "source_url": request.source_url,
             "document_version": request.document_version,
             "mime_type": request.mime_type,
+            "nom": request.nom,
         }
 
     @staticmethod
@@ -29,4 +30,5 @@ class IndexingRequestMapper:
             source_url=payload["source_url"],
             document_version=payload["document_version"],
             mime_type=payload.get("mime_type"),
+            nom=payload.get("nom"),
         )

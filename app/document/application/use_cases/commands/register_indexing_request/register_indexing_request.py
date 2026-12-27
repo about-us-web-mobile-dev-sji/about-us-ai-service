@@ -39,6 +39,7 @@ class RegisterIndexingRequest:
             data.source_url,
             data.document_version,
             data.mime_type,
+            data.nom,
         )
         registration = await self._repository.register(request)
         if registration is IndexingRequestRegistration.CONFLICT:

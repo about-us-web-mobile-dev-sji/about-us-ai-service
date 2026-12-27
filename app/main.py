@@ -37,25 +37,12 @@ app.include_router(local_upload_router)
 app.include_router(chat_router)
 
 
-@app.get("/test", include_in_schema=False)
-async def test_page() -> FileResponse:
-    return FileResponse(
-        Path(__file__).resolve().parent.parent / "test.html",
-        media_type="text/html",
-    )
+@app.get("/health", include_in_schema=False)
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
 
 
-@app.get("/test2", include_in_schema=False)
-async def local_test_page() -> FileResponse:
-    return FileResponse(
-        Path(__file__).resolve().parent.parent / "test2.html",
-        media_type="text/html",
-    )
-
-
-@app.get("/test-chat", include_in_schema=False)
-async def chat_test_page() -> FileResponse:
-    return FileResponse(
-        Path(__file__).resolve().parent.parent / "test_chat.html",
-        media_type="text/html",
-    )
+@app.get("/v1/models", include_in_schema=False)
+async def openai_compatible_models_probe() -> dict[str, object]:
+    """Réponse inerte aux sondes locales 'compatible OpenAI' (évite un 404)."""
+    return {"object": "list", "data": []}

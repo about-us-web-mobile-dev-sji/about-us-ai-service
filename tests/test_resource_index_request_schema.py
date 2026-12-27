@@ -38,6 +38,12 @@ class ResourceIndexRequestTests(unittest.TestCase):
         self.assertEqual(data.document_version, 3)
         self.assertEqual(data.mime_type, "application/pdf")
 
+    def test_reads_file_name_for_references(self) -> None:
+        data = ResourceIndexRequest.model_validate(
+            body(nom="  Règlement.pdf  ")
+        ).to_input()
+        self.assertEqual(data.nom, "Règlement.pdf")
+
     def test_ignores_unknown_fields(self) -> None:
         ResourceIndexRequest.model_validate(body(nom="Règlement", taille=12))
 

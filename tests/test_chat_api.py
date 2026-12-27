@@ -1,6 +1,7 @@
 import os
 import unittest
 from unittest.mock import patch
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 
@@ -8,12 +9,16 @@ from app.chat.application.use_cases.commands.send_message.send_message import (
     SendMessage,
 )
 from app.chat.domain.entities.chat_message import ChatMessage
+from app.chat.domain.entities.chat_reference import ChatReference
 from app.chat.infrastructure.api.dependencies import get_send_message
 from app.chat.infrastructure.llm.chat_model_error import ChatModelError
 from app.main import app
 from app.shared.infrastructure.settings import get_settings
 
 TOKEN = "test-internal-token-0123456789"
+ALLOWED_ESPACE_ID = "b64a6339-82a9-4caa-a43f-7e369c209c82"
+OTHER_ESPACE_ID = "d5c6dd9f-6bf9-4a1c-8df7-9b4d2e8ac123"
+RESOURCE_ID = "3136fc2f-cbc4-40df-a13c-d9aab176f22b"
 
 
 class FakeChatModel:
@@ -24,6 +29,58 @@ class FakeChatModel:
 class FailingChatModel:
     async def reply(self, messages: list[ChatMessage]) -> str:
         raise ChatModelError("provider unavailable")
+
+
+class FixedAnswerChatModel:
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+
+    async def reply(self, messages: list[ChatMessage]) -> str:
+        return self.answer
+
+
+class CapturingChatModel:
+    def __init__(self) -> None:
+        self.messages: list[ChatMessage] = []
+
+    async def reply(self, messages: list[ChatMessage]) -> str:
+        self.messages = messages
+        return "Réponse contextualisée"
+
+
+class FakeContextRetriever:
+    def __init__(self) -> None:
+        self.query = ""
+        self.allowed_espace_ids = ()
+        self.espace_id = None
+        self.resource_ids = ()
+        self.calls = 0
+
+    async def retrieve(
+        self,
+        query: str,
+        *,
+        allowed_espace_ids=(),
+        espace_id=None,
+        resource_ids=(),
+        limit=5,
+    ):
+        self.calls += 1
+        self.query = query
+        self.allowed_espace_ids = allowed_espace_ids
+        self.espace_id = espace_id
+        self.resource_ids = resource_ids
+        return (
+            ChatReference(
+                resource_id=UUID(RESOURCE_ID),
+                espace_id=UUID(ALLOWED_ESPACE_ID),
+                version=2,
+                page=3,
+                text="Texte pertinent",
+                boxes=((0.1, 0.2, 0.8, 0.3),),
+                nom="Règlement.pdf",
+            ),
+        )
 
 
 class ChatEndpointTests(unittest.TestCase):
@@ -45,18 +102,42 @@ class ChatEndpointTests(unittest.TestCase):
         self.environment.stop()
         get_settings.cache_clear()
 
-    def post(self, payload: dict, *, token: str | None = TOKEN):
+    def post(
+        self,
+        payload: dict,
+        *,
+        token: str | None = TOKEN,
+        model=FakeChatModel(),
+        retriever=None,
+    ):
         async def override_send_message():
-            yield SendMessage(FakeChatModel())
+            yield SendMessage(model, retriever)
 
         app.dependency_overrides[get_send_message] = override_send_message
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         with TestClient(app, base_url="http://localhost") as client:
             return client.post("/chat", json=payload, headers=headers)
 
+    def test_health_endpoint(self) -> None:
+        with TestClient(app, base_url="http://localhost") as client:
+            response = client.get("/health")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+
+    def test_openai_models_probe_returns_empty_list(self) -> None:
+        with TestClient(app, base_url="http://localhost") as client:
+            response = client.get("/v1/models")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"object": "list", "data": []})
+
     def test_returns_chat_response(self) -> None:
         response = self.post(
-            {"messages": [{"role": "user", "content": "Bonjour"}]}
+            {
+                "messages": [{"role": "user", "content": "Bonjour"}],
+                "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+            }
         )
 
         self.assertEqual(response.status_code, 200)
@@ -67,15 +148,53 @@ class ChatEndpointTests(unittest.TestCase):
 
     def test_requires_internal_authentication(self) -> None:
         response = self.post(
-            {"messages": [{"role": "user", "content": "Bonjour"}]},
+            {
+                "messages": [{"role": "user", "content": "Bonjour"}],
+                "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+            },
             token=None,
         )
 
         self.assertEqual(response.status_code, 401)
 
+    def test_requires_allowed_espace_ids_or_no_context(self) -> None:
+        response = self.post(
+            {"messages": [{"role": "user", "content": "Bonjour"}]}
+        )
+
+        self.assertEqual(response.status_code, 422)
+
+        empty_scope = self.post(
+            {
+                "messages": [{"role": "user", "content": "Bonjour"}],
+                "allowedEspaceIds": [],
+            }
+        )
+        self.assertEqual(empty_scope.status_code, 422)
+
+    def test_no_context_allows_response_without_references(self) -> None:
+        retriever = FakeContextRetriever()
+        response = self.post(
+            {
+                "messages": [{"role": "user", "content": "Bonjour"}],
+                "noContext": True,
+            },
+            retriever=retriever,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(retriever.calls, 0)
+        self.assertEqual(
+            response.json(),
+            {"message": {"role": "model", "content": "Réponse de test"}},
+        )
+
     def test_requires_last_message_from_user(self) -> None:
         response = self.post(
-            {"messages": [{"role": "model", "content": "Bonjour"}]}
+            {
+                "messages": [{"role": "model", "content": "Bonjour"}],
+                "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+            }
         )
 
         self.assertEqual(response.status_code, 422)
@@ -88,7 +207,10 @@ class ChatEndpointTests(unittest.TestCase):
         with TestClient(app, base_url="http://localhost") as client:
             response = client.post(
                 "/chat",
-                json={"messages": [{"role": "user", "content": "Bonjour"}]},
+                json={
+                    "messages": [{"role": "user", "content": "Bonjour"}],
+                    "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+                },
                 headers={"Authorization": f"Bearer {TOKEN}"},
             )
 
@@ -97,6 +219,57 @@ class ChatEndpointTests(unittest.TestCase):
             response.json()["detail"],
             "The chat model could not generate a response",
         )
+
+    def test_retrieves_context_and_returns_references(self) -> None:
+        model = CapturingChatModel()
+        retriever = FakeContextRetriever()
+        payload = {
+            "messages": [{"role": "user", "content": "Quelle est la règle ?"}],
+            "allowedEspaceIds": [ALLOWED_ESPACE_ID, OTHER_ESPACE_ID],
+            "espaceId": ALLOWED_ESPACE_ID,
+            "resourceIds": [RESOURCE_ID],
+        }
+        response = self.post(payload, model=model, retriever=retriever)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(retriever.query, "Quelle est la règle ?")
+        self.assertEqual(
+            retriever.allowed_espace_ids,
+            (UUID(ALLOWED_ESPACE_ID), UUID(OTHER_ESPACE_ID)),
+        )
+        self.assertEqual(retriever.espace_id, UUID(ALLOWED_ESPACE_ID))
+        self.assertEqual(retriever.resource_ids, (UUID(RESOURCE_ID),))
+        self.assertIn("Texte pertinent", model.messages[-1].content)
+        self.assertIn("fichier=Règlement.pdf", model.messages[-1].content)
+        self.assertEqual(
+            response.json()["references"][0]["resourceId"],
+            RESOURCE_ID,
+        )
+        self.assertEqual(response.json()["references"][0]["page"], 3)
+        self.assertEqual(response.json()["references"][0]["nom"], "Règlement.pdf")
+
+    def test_context_refusal_omits_references(self) -> None:
+        for answer in (
+            "Le contexte ne permet pas de répondre à cette question.",
+            "Le contexte ne contient pas les informations nécessaires.",
+            "Les données disponibles sont insuffisantes pour répondre.",
+            "Je ne peux pas répondre avec les éléments fournis.",
+            "Aucune information dans le contexte ne traite de ce sujet.",
+            "Les éléments fournis ne permettent pas de répondre.",
+        ):
+            with self.subTest(answer=answer):
+                response = self.post(
+                    {
+                        "messages": [{"role": "user", "content": "Question sans réponse ?"}],
+                        "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+                    },
+                    model=FixedAnswerChatModel(answer),
+                    retriever=FakeContextRetriever(),
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["message"]["content"], answer)
+                self.assertNotIn("references", response.json())
 
 
 if __name__ == "__main__":

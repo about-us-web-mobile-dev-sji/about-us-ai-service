@@ -16,6 +16,7 @@ class IndexingRequest:
     source_url: str  
     document_version: int = 1 
     mime_type: str | None = None
+    nom: str | None = None
 
     @classmethod
     def create(
@@ -25,11 +26,18 @@ class IndexingRequest:
         source_url: str,
         document_version: int = 1,
         mime_type: str | None = None,
+        nom: str | None = None,
     ) -> "IndexingRequest":
         """L'id est déterministe : renvoyer le même document est un doublon."""
         request_id = uuid5(_REQUEST_NAMESPACE, f"{resource_id}:{document_version}")
         return cls(
-            request_id, resource_id, espace_id, source_url, document_version, mime_type
+            request_id,
+            resource_id,
+            espace_id,
+            source_url,
+            document_version,
+            mime_type,
+            nom,
         )
 
     @property

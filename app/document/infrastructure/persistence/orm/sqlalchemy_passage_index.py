@@ -36,6 +36,7 @@ class SqlAlchemyPassageIndex(PassageIndex):
                 espace_id=request.espace_id,
                 source_event_id=request.id,
                 storage_key=request.source_location,
+                nom=request.nom,
                 version=version,
                 page_count=page_count,
             )
@@ -45,6 +46,7 @@ class SqlAlchemyPassageIndex(PassageIndex):
             document.espace_id = request.espace_id
             document.source_event_id = request.id
             document.storage_key = request.source_location
+            document.nom = request.nom
             document.page_count = page_count
             document.indexed_at = datetime.now(timezone.utc)
 

@@ -105,6 +105,7 @@ async def upload_local_resource(
                 source_url=f"local:///{upload_id}",
                 document_version=version,
                 mime_type=detected_mime_type,
+                nom=file.filename,
             )
         )
         keep_file = result.status == "accepted"

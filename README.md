@@ -21,22 +21,43 @@ Appliquer les migrations avant de démarrer l'API et le worker :
 alembic upgrade head
 ```
 
-## Chat simple
+`GET /health` renvoie `{"status": "ok"}` pour le contrôle de disponibilité HTTP.
+
+## Chat et périmètre RAG
 
 `POST /chat` reçoit l'historique de conversation (rôles `user` et `model`) et renvoie
 la réponse du modèle Gemini configuré par `APP_CHAT_MODEL`. L'appel doit inclure le
 jeton interne Bearer. Le chat est stateless : l'appelant transmet l'historique à chaque
-requête. La récupération de passages et les références RAG seront ajoutées ensuite.
+requête.
+
+**Le périmètre est obligatoire** : `allowedEspaceIds` est une liste non vide d'UUID
+d'espaces autorisés, calculée par NestJS à partir des memberships de l'utilisateur.
+Sans `allowedEspaceIds` ni `noContext: true`, l'API répond `422` (fail closed). Même un
+appel direct avec le jeton interne ne peut pas lire de documents hors de ce périmètre :
+la requête SQL applique toujours `document.espace_id IN (allowedEspaceIds)`, en
+intersection avec `espaceId` et `resourceIds` si fournis. Si `espaceId` ou l'un des
+`resourceIds` est hors périmètre, aucune référence n'est récupérée et le modèle répond
+sans contexte RAG (`200` sans `references`).
+
+Pour répondre sans aucun contexte RAG (utilisateur sans espace, ou filtre refusé par
+NestJS), envoyer `noContext: true` : la récupération est alors totalement ignorée.
 
 ```json
 {
   "messages": [
     {"role": "user", "content": "Bonjour, peux-tu te présenter ?"}
-  ]
+  ],
+  "allowedEspaceIds": ["b64a6339-82a9-4caa-a43f-7e369c209c82"],
+  "espaceId": "b64a6339-82a9-4caa-a43f-7e369c209c82",
+  "resourceIds": ["3136fc2f-cbc4-40df-a13c-d9aab176f22b"]
 }
 ```
 
-Réponse : `{"message": {"role": "model", "content": "..."}}`.
+`espaceId` (optionnel) et `resourceIds` (optionnel) affinent la recherche dans le
+périmètre. Réponse : `{"message": {"role": "model", "content": "..."}, "references": [...]}`,
+où chaque référence contient `resourceId`, `espaceId`, `version`, `page`, `text`, `boxes`
+et `nom` (nom du fichier importé, si renseigné). Si le modèle répond que le contexte ne
+permet pas de répondre, `references` est omis : aucun passage n'est exposé.
 
 ## Recevoir un document à indexer
 
@@ -50,11 +71,14 @@ worker télécharge le fichier à ce lien et l'indexe en arrière-plan.
   "espaceId": "b64a6339-82a9-4caa-a43f-7e369c209c82",
   "url": "https://xxx.supabase.co/storage/v1/object/sign/documents/a.pdf?token=...",
   "version": 1,
-  "mimeType": "application/pdf"
+  "mimeType": "application/pdf",
+  "nom": "a.pdf"
 }
 ```
 
 - `resourceId`, `espaceId`, `url` : obligatoires. Les champs inconnus sont ignorés.
+- `nom` : nom du fichier (optionnel, 255 caractères max), conservé en base et renvoyé
+  dans `references[].nom` du chat.
 - `version` : version du **document** (entier >= 1, `1` par défaut). Avec
   `resourceId`, elle identifie la demande ; elle est stockée avec chaque passage
   pour les citations.
@@ -181,13 +205,3 @@ n'ont pas de vecteur tant qu'ils ne sont pas réindexés.
 
 Tests : `python -m pytest`
 
-## Test avec un document local
-
-En développement local, ouvrir `http://localhost:8000/test2`, choisir un PDF ou
-une image PNG/JPEG/WebP de 50 Mo maximum, puis démarrer le worker dans un second
-terminal. La page téléverse le fichier à `POST /internal/resources/local`.
-FastAPI enregistre temporairement le document dans `APP_LOCAL_TEST_UPLOAD_DIR`
-(par défaut `.local_test_uploads`) avant de le mettre en file d'indexation.
-
-Ce mode est réservé à `localhost` et requiert `APP_ALLOW_LOCAL_TEST_AUTH=true`
-dans `.env`. Cette option doit rester désactivée hors développement local.

@@ -34,7 +34,7 @@ class GeminiEmbedder(Embedder):
         self._sleep = sleep
         self._client = httpx.AsyncClient(
             base_url=GEMINI_BASE_URL,
-            headers={"x-goog-api-key": api_key},  # en-tête, jamais dans l'URL
+            headers={"x-goog-api-key": api_key}, 
             timeout=httpx.Timeout(60.0, connect=10.0),
             transport=transport,
         )
@@ -44,6 +44,43 @@ class GeminiEmbedder(Embedder):
         for start in range(0, len(texts), BATCH_SIZE):
             vectors.extend(await self._embed_batch(texts[start : start + BATCH_SIZE]))
         return vectors
+
+    async def embed_query(self, text: str) -> list[float]:
+        if not text.strip():
+            raise ValueError("Query must not be empty")
+        response = await self._embed_query(text.strip())
+        return response
+
+    async def _embed_query(self, text: str) -> list[float]:
+        body = {
+            "model": f"models/{self._model}",
+            "content": {"parts": [{"text": text}]},
+            "taskType": "RETRIEVAL_QUERY",
+            "outputDimensionality": EMBEDDING_DIMENSIONS,
+        }
+        path = f"/models/{self._model}:embedContent"
+        response = await self._client.post(path, json=body)
+
+        for _ in range(MAX_RATE_LIMIT_RETRIES):
+            if response.status_code != 429:
+                break
+            await self._sleep(wait_seconds(response, DEFAULT_WAIT_SECONDS))
+            response = await self._client.post(path, json=body)
+
+        if response.status_code in REJECTED_STATUSES:
+            raise PermanentIndexingError(
+                f"Embedding request rejected ({response.status_code}): {response.text[:200]}"
+            )
+        response.raise_for_status()
+        try:
+            vector = response.json()["embedding"]["values"]
+        except (KeyError, TypeError) as error:
+            raise PermanentIndexingError("Embedding provider returned an invalid query embedding") from error
+        if len(vector) != EMBEDDING_DIMENSIONS:
+            raise PermanentIndexingError(
+                f"Model {self._model} did not return {EMBEDDING_DIMENSIONS} dimensions"
+            )
+        return vector
 
     async def _embed_batch(self, batch: list[str]) -> list[list[float]]:
         body = {

@@ -25,10 +25,11 @@ class ResourceIndexRequest(BaseModel):
 
     resource_id: UUID
     espace_id: UUID
-    url: str = Field(min_length=1, max_length=2048)  # la règle d'hôte est dans le use case
+    url: str = Field(min_length=1, max_length=2048) 
     # Version du DOCUMENT (gérée par NestJS). Avec resourceId, elle identifie la demande.
     version: PositiveInt = 1
     mime_type: str | None = Field(default=None, max_length=100)
+    nom: str | None = Field(default=None, max_length=255)
 
     @field_validator("mime_type")
     @classmethod
@@ -47,4 +48,5 @@ class ResourceIndexRequest(BaseModel):
             source_url=self.url,
             document_version=self.version,
             mime_type=self.mime_type,
+            nom=self.nom.strip() if self.nom else None,
         )

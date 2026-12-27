@@ -35,6 +35,7 @@ class Document(Base):
         unique=True,
     )
     storage_key: Mapped[str] = mapped_column(String(1024), nullable=False)
+    nom: Mapped[str | None] = mapped_column(String(255), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     page_count: Mapped[int] = mapped_column(Integer, nullable=False)
     indexed_at: Mapped[datetime] = mapped_column(

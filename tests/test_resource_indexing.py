@@ -40,6 +40,7 @@ EVENT = IndexingRequest(
     source_url="https://example.supabase.co/storage/v1/object/sign/docs/document.pdf?token=secret",
     document_version=3,
     mime_type="application/pdf",
+    nom="Document.pdf",
 )
 
 
@@ -316,6 +317,7 @@ class IndexingInfrastructureTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(len(documents), 1)
             self.assertEqual(documents[0].storage_key, EVENT.source_location)
+            self.assertEqual(documents[0].nom, "Document.pdf")
             self.assertNotIn("token", documents[0].storage_key)  # jamais de jeton en base
             self.assertEqual(len(chunks), 2)
             self.assertEqual(chunks[0].text, "new text")
