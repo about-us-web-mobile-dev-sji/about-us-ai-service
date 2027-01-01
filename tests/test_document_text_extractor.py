@@ -112,6 +112,15 @@ class DocumentTextExtractorOcrTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ocr.calls, [(b"image bytes", "image/png")])
         self.assertEqual([(page.page, page.text) for page in pages], [(1, "Texte lu par OCR")])
 
+    async def test_heic_and_jpg_photos_are_read_by_ocr_as_they_are(self) -> None:
+        for mime_type, sent in (("image/heic", "image/heic"), ("image/jpg", "image/jpeg")):
+            with self.subTest(mime_type=mime_type):
+                ocr = FakeOcr()
+                pages = await DocumentTextExtractor(ocr).extract(b"photo", mime_type)
+
+                self.assertEqual(pages[0].page, 1)
+                self.assertEqual(ocr.calls[-1][1], sent)
+
     async def test_too_many_scanned_pages_is_a_permanent_error(self) -> None:
         ocr = FakeOcr()
         pdf = make_pdf([[] for _ in range(MAX_OCR_PAGES + 1)])
