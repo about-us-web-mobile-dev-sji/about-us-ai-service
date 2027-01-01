@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 
 from app.chat.application.use_cases.commands.send_message.send_message import (
+    NO_CONTEXT_ANSWER,
     SendMessage,
 )
 from app.chat.domain.entities.chat_message import ChatMessage
@@ -81,6 +82,12 @@ class FakeContextRetriever:
                 nom="Règlement.pdf",
             ),
         )
+
+
+class EmptyContextRetriever(FakeContextRetriever):
+    async def retrieve(self, query: str, **kwargs):
+        self.calls += 1
+        return ()
 
 
 class ChatEndpointTests(unittest.TestCase):
@@ -172,21 +179,43 @@ class ChatEndpointTests(unittest.TestCase):
         )
         self.assertEqual(empty_scope.status_code, 422)
 
-    def test_no_context_allows_response_without_references(self) -> None:
+    def test_no_context_answers_with_uncertainty_without_calling_the_model(self) -> None:
         retriever = FakeContextRetriever()
+        model = CapturingChatModel()
         response = self.post(
             {
-                "messages": [{"role": "user", "content": "Bonjour"}],
+                "messages": [{"role": "user", "content": "Quelle est la capitale du Pérou ?"}],
                 "noContext": True,
             },
+            model=model,
             retriever=retriever,
         )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(retriever.calls, 0)
+        self.assertEqual(model.messages, [])
         self.assertEqual(
             response.json(),
-            {"message": {"role": "model", "content": "Réponse de test"}},
+            {"message": {"role": "model", "content": NO_CONTEXT_ANSWER}},
+        )
+
+    def test_no_passage_found_answers_with_uncertainty_without_calling_the_model(self) -> None:
+        retriever = EmptyContextRetriever()
+        model = CapturingChatModel()
+        response = self.post(
+            {
+                "messages": [{"role": "user", "content": "Question hors corpus"}],
+                "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+            },
+            model=model,
+            retriever=retriever,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(model.messages, [])
+        self.assertEqual(
+            response.json(),
+            {"message": {"role": "model", "content": NO_CONTEXT_ANSWER}},
         )
 
     def test_requires_last_message_from_user(self) -> None:
