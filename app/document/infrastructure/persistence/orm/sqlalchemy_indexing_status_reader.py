@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import String, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.document.domain.entities.indexing_status import IndexingStatus
@@ -60,3 +60,31 @@ class SqlAlchemyIndexingStatusReader(IndexingStatusReader):
         for resource_id in deleted:
             statuses[resource_id] = IndexingStatus(status="deleted")
         return statuses
+
+
+async def indexing_counts(session: AsyncSession) -> dict[str, int]:
+    """Nombre de ressources par état de leur dernière demande ; les supprimées à part."""
+    # Expression littérale : DISTINCT ON exige la même expression que l'ORDER BY,
+    # sans paramètre lié qui pourrait être numéroté deux fois.
+    resource_key = literal_column("resource_event_inbox.payload ->> 'resource_id'")
+    latest = (
+        select(resource_key.label("resource_id"), ResourceEventInbox.processing_status)
+        .distinct(resource_key)
+        .order_by(resource_key, ResourceEventInbox.received_at.desc())
+        .subquery()
+    )
+    deleted_ids = select(DeletedResource.resource_id.cast(String))
+    rows = (
+        await session.execute(
+            select(latest.c.processing_status, func.count())
+            .where(latest.c.resource_id.not_in(deleted_ids))
+            .group_by(latest.c.processing_status)
+        )
+    ).all()
+    counts = {state: 0 for state in ("pending", "processing", "indexed", "failed")}
+    for status, count in rows:
+        counts[_STATES.get(status, "failed")] += count
+    counts["deleted"] = (
+        await session.execute(select(func.count()).select_from(DeletedResource))
+    ).scalar_one()
+    return counts

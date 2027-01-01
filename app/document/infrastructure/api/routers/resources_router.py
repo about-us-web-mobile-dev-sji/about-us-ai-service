@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.document.application.use_cases.commands.delete_resource.delete_resource import (
     DeleteResource,
@@ -32,6 +33,10 @@ from app.document.infrastructure.api.dto.resource_index_request import (
 from app.document.infrastructure.api.dto.responses.resource_receipt import (
     ResourceReceipt,
 )
+from app.document.infrastructure.persistence.orm.sqlalchemy_indexing_status_reader import (
+    indexing_counts,
+)
+from app.shared.infrastructure.database import get_session
 from app.shared.infrastructure.security import authenticate_internal_service
 
 router = APIRouter()
@@ -104,3 +109,15 @@ async def indexing_statuses(
             for resource_id, status in statuses.items()
         }
     )
+
+
+@router.get(
+    "/internal/resources/stats",
+    responses={401: {"description": "Jeton interne absent ou invalide"}},
+)
+async def indexing_stats(
+    _: Annotated[None, Depends(authenticate_internal_service)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, int]:
+    """Nombre de ressources par état, pour le tableau de bord du portail."""
+    return await indexing_counts(session)
