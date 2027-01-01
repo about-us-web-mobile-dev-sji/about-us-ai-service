@@ -13,7 +13,16 @@ from app.document.domain.exceptions.indexing_errors import InvalidSourceUrl
 from app.document.domain.exceptions.indexing_request_conflict import (
     IndexingRequestConflict,
 )
+from app.document.application.use_cases.queries.get_indexing_statuses.get_indexing_statuses import (
+    GetIndexingStatuses,
+)
+from app.document.infrastructure.api.dto.indexing_statuses import (
+    IndexingStatusesRequest,
+    IndexingStatusesResponse,
+    IndexingStatusResponse,
+)
 from app.document.infrastructure.api.dependencies import (
+    get_indexing_statuses,
     get_delete_resource,
     get_register_indexing_request,
 )
@@ -75,3 +84,23 @@ async def delete_resource(
     """Retire la ressource de l'index ; ses passages ne sont plus récupérés. Idempotent."""
     await use_case.execute(resource_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/internal/resources/statuses",
+    response_model=IndexingStatusesResponse,
+    responses={401: {"description": "Jeton interne absent ou invalide"}},
+)
+async def indexing_statuses(
+    request: IndexingStatusesRequest,
+    _: Annotated[None, Depends(authenticate_internal_service)],
+    use_case: Annotated[GetIndexingStatuses, Depends(get_indexing_statuses)],
+) -> IndexingStatusesResponse:
+    """État de traitement de chaque ressource : pending, processing, indexed, failed, deleted ou unknown."""
+    statuses = await use_case.execute(tuple(request.resource_ids))
+    return IndexingStatusesResponse(
+        statuses={
+            resource_id: IndexingStatusResponse.from_entity(status)
+            for resource_id, status in statuses.items()
+        }
+    )

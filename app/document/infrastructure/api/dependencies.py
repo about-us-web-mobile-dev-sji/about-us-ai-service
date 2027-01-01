@@ -9,7 +9,13 @@ from app.document.application.use_cases.commands.register_indexing_request.regis
 from app.document.application.use_cases.commands.delete_resource.delete_resource import (
     DeleteResource,
 )
+from app.document.application.use_cases.queries.get_indexing_statuses.get_indexing_statuses import (
+    GetIndexingStatuses,
+)
 from app.document.domain.services.source_url_policy import SourceUrlPolicy
+from app.document.infrastructure.persistence.orm.sqlalchemy_indexing_status_reader import (
+    SqlAlchemyIndexingStatusReader,
+)
 from app.document.infrastructure.persistence.orm.sqlalchemy_resource_removal import (
     SqlAlchemyResourceRemoval,
 )
@@ -43,3 +49,9 @@ def get_delete_resource(
     return DeleteResource(
         SqlAlchemyResourceRemoval(session), SqlAlchemyUnitOfWork(session)
     )
+
+
+def get_indexing_statuses(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> GetIndexingStatuses:
+    return GetIndexingStatuses(SqlAlchemyIndexingStatusReader(session))

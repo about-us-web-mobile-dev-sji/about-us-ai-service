@@ -117,6 +117,21 @@ La table `resource_event_inbox` sert de file d'attente (elle garde son ancien no
 éviter une migration). Les demandes créées avec l'ancien format (`storageKey`) sont
 marquées `failed` par le worker : les renvoyer avec un lien.
 
+## État de traitement des documents
+
+`POST /internal/resources/statuses` (jeton Bearer) avec `{"resourceIds": [...]}` (1 à 200)
+renvoie l'état de la dernière demande de chaque ressource :
+`{"statuses": {"<id>": {"status": "indexed", "version": 2, "attempts": 1, "error": null}}}`.
+
+| status | Sens |
+| --- | --- |
+| `pending` | reçu, en attente du worker |
+| `processing` | téléchargement, OCR, découpage et vectorisation en cours |
+| `indexed` | disponible pour le chat |
+| `failed` | échec définitif ou après 5 tentatives (`error` : les 300 premiers caractères) |
+| `deleted` | retiré de l'index |
+| `unknown` | jamais reçu |
+
 ## Retirer un document de l'index
 
 Quand NestJS supprime une ressource, il appelle `DELETE /internal/resources/{resourceId}`
