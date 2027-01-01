@@ -1,15 +1,23 @@
 from uuid import UUID
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat.domain.entities.chat_reference import ChatReference
 from app.chat.infrastructure.llm.chat_model_error import ChatModelError
 from app.document.domain.exceptions.indexing_errors import PermanentIndexingError
 from app.document.infrastructure.embedding.gemini_embedder import GeminiEmbedder
+from app.document.infrastructure.persistence.orm.deleted_resource import (
+    DeletedResource,
+)
 from app.document.infrastructure.persistence.orm.document import Document
 from app.document.infrastructure.persistence.orm.document_chunk import DocumentChunk
+
+
+def _not_deleted():
+    """Exclut les ressources supprimées, même si une indexation tardive les a réécrites."""
+    return ~exists().where(DeletedResource.resource_id == Document.resource_id).correlate(Document)
 
 
 class SqlAlchemyChatContextRetriever:
@@ -41,6 +49,7 @@ class SqlAlchemyChatContextRetriever:
                         select(Document.resource_id).where(
                             Document.resource_id.in_(resource_ids),
                             Document.espace_id.in_(allowed_espace_ids),
+                            _not_deleted(),
                         )
                     )
                 )
@@ -70,6 +79,7 @@ class SqlAlchemyChatContextRetriever:
             .join(DocumentChunk, DocumentChunk.document_id == Document.id)
             .where(DocumentChunk.embedding.is_not(None))
             .where(Document.espace_id.in_(allowed_espace_ids))
+            .where(_not_deleted())
         )
         if espace_id is not None:
             statement = statement.where(Document.espace_id == espace_id)

@@ -36,11 +36,13 @@ Sans `allowedEspaceIds` ni `noContext: true`, l'API répond `422` (fail closed).
 appel direct avec le jeton interne ne peut pas lire de documents hors de ce périmètre :
 la requête SQL applique toujours `document.espace_id IN (allowedEspaceIds)`, en
 intersection avec `espaceId` et `resourceIds` si fournis. Si `espaceId` ou l'un des
-`resourceIds` est hors périmètre, aucune référence n'est récupérée et le modèle répond
-sans contexte RAG (`200` sans `references`).
+`resourceIds` est hors périmètre, aucune référence n'est récupérée et la réponse est la
+formule d'incertitude (`200` sans `references`).
 
-Pour répondre sans aucun contexte RAG (utilisateur sans espace, ou filtre refusé par
-NestJS), envoyer `noContext: true` : la récupération est alors totalement ignorée.
+**Pas de preuve, pas de réponse inventée.** Avec `noContext: true` (utilisateur sans
+espace, ou filtre refusé par NestJS), ou quand aucun passage n'est trouvé dans le
+périmètre, le modèle n'est pas appelé : la réponse est exactement « Le contexte ne
+permet pas de répondre à cette question. », sans `references`.
 
 ```json
 {
@@ -114,6 +116,18 @@ Codes de retour pour NestJS :
 La table `resource_event_inbox` sert de file d'attente (elle garde son ancien nom pour
 éviter une migration). Les demandes créées avec l'ancien format (`storageKey`) sont
 marquées `failed` par le worker : les renvoyer avec un lien.
+
+## Retirer un document de l'index
+
+Quand NestJS supprime une ressource, il appelle `DELETE /internal/resources/{resourceId}`
+(même jeton Bearer). Le service répond `204`, et l'appel est idempotent :
+
+- la ressource est inscrite dans `deleted_resource` ; la recherche du chat exclut
+  toujours ses passages, même si une indexation en cours les réécrit ensuite ;
+- ses demandes d'indexation encore `pending` passent à `failed` ;
+- ses lignes `document` et `chunk` sont supprimées.
+
+Appliquer la migration `0007_add_deleted_resource` (`alembic upgrade head`).
 
 ## Indexation
 
