@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from app.document.infrastructure.persistence.orm.resource_event_inbox import (
     ResourceEventInbox,
 )
+from app.document.infrastructure.persistence.orm.deleted_resource import DeletedResource
 from app.document.infrastructure.persistence.orm.document import Document
 from app.document.infrastructure.persistence.orm.document_chunk import DocumentChunk
 from app.shared.infrastructure.database import Base

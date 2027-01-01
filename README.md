@@ -115,6 +115,18 @@ La table `resource_event_inbox` sert de file d'attente (elle garde son ancien no
 éviter une migration). Les demandes créées avec l'ancien format (`storageKey`) sont
 marquées `failed` par le worker : les renvoyer avec un lien.
 
+## Retirer un document de l'index
+
+Quand NestJS supprime une ressource, il appelle `DELETE /internal/resources/{resourceId}`
+(même jeton Bearer). Le service répond `204`, et l'appel est idempotent :
+
+- la ressource est inscrite dans `deleted_resource` ; la recherche du chat exclut
+  toujours ses passages, même si une indexation en cours les réécrit ensuite ;
+- ses demandes d'indexation encore `pending` passent à `failed` ;
+- ses lignes `document` et `chunk` sont supprimées.
+
+Appliquer la migration `0007_add_deleted_resource` (`alembic upgrade head`).
+
 ## Indexation
 
 Démarrer l'API puis le worker, dans deux processus séparés :

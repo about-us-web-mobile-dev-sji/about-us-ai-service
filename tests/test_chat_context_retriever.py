@@ -91,6 +91,15 @@ class SqlAlchemyChatContextRetrieverTests(unittest.TestCase):
             f"document.espace_id IN ('{ALLOWED_A}', '{ALLOWED_B}')",
             where_sql(session.statements[0]),
         )
+        full_sql = " ".join(
+            str(session.statements[0].compile(dialect=postgresql.dialect())).split()
+        )
+        # Une ressource supprimée n'est jamais récupérée (sous-requête corrélée).
+        self.assertIn(
+            "NOT (EXISTS (SELECT * FROM deleted_resource "
+            "WHERE deleted_resource.resource_id = document.resource_id))",
+            full_sql,
+        )
 
     def test_returns_no_context_when_espace_id_is_outside_scope(self):
         session = FakeSession()
