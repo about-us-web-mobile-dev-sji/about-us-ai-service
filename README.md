@@ -61,6 +61,19 @@ où chaque référence contient `resourceId`, `espaceId`, `version`, `page`, `te
 et `nom` (nom du fichier importé, si renseigné). Si le modèle répond que le contexte ne
 permet pas de répondre, `references` est omis : aucun passage n'est exposé.
 
+## Recherche hybride et recherche directe
+
+Le chat et la recherche directe utilisent la même recherche hybride, toujours
+limitée aux espaces autorisés : les 20 meilleurs passages par similarité vectorielle
+(`chunk.embedding`) et les 20 meilleurs en plein texte français
+(`to_tsvector('french', text) @@ websearch_to_tsquery(...)`, classés par `ts_rank_cd`)
+sont fusionnés par Reciprocal Rank Fusion (k = 60). Un passage trouvé par les deux
+recherches remonte devant les autres. Migration `0008_chunk_fulltext_index` (index GIN).
+
+`POST /search` (jeton Bearer) : `{"query": "...", "allowedEspaceIds": [...],
+"espaceId": "... (optionnel)", "limit": 10}` (1 à 20) renvoie
+`{"results": [...]}`, au même format que `references` du chat.
+
 ## Recevoir un document à indexer
 
 NestJS envoie un `POST /internal/resources` (en-tête `Authorization: Bearer <jeton>`)
