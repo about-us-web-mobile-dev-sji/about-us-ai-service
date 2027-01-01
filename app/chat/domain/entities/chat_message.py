@@ -12,3 +12,5 @@ class ChatMessage:
     role: ChatRole
     content: str
     references: tuple[ChatReference, ...] = ()
+    # Modèle qui a généré la réponse ; None quand aucun modèle n'a été appelé.
+    model: str | None = None

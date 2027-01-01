@@ -73,6 +73,16 @@ recherches remonte devant les autres. Migration `0008_chunk_fulltext_index` (ind
 `POST /search` (jeton Bearer) : `{"query": "...", "allowedEspaceIds": [...],
 "espaceId": "... (optionnel)", "limit": 10}` (1 à 20) renvoie
 `{"results": [...]}`, au même format que `references` du chat.
+## Citations
+
+Les passages sont numérotés `[1]`, `[2]`… dans le contexte, et le modèle doit citer
+après chaque affirmation le ou les numéros qui la justifient. Après génération :
+
+- seules les références réellement citées sont renvoyées, renumérotées dans l'ordre
+  de leur première citation (le texte est réécrit en conséquence) ;
+- un marqueur qui ne renvoie à aucun passage fourni est retiré ;
+- une réponse sans aucune citation valide n'est pas diffusée : la formule
+  d'incertitude la remplace.
 
 ## Recevoir un document à indexer
 

@@ -25,6 +25,10 @@ class GeminiChatModel:
             transport=transport,
         )
 
+    @property
+    def name(self) -> str:
+        return self._model
+
     async def reply(self, messages: list[ChatMessage]) -> str:
         body = {
             "contents": [
