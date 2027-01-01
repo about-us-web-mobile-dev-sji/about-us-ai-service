@@ -99,6 +99,11 @@ class SqlAlchemyChatContextRetrieverTests(unittest.TestCase):
         )
         self.assertIn("to_tsvector('french'::regconfig, chunk.text) @@ websearch_to_tsquery", lexical)
         self.assertIn("ORDER BY ts_rank_cd(", lexical)
+        self.assertIn(
+            "document.version = (SELECT max(document_1.version) AS max_1 FROM document AS document_1 "
+            "WHERE document_1.resource_id = document.resource_id)",
+            lexical,
+        )
         full_sql = " ".join(
             str(session.statements[0].compile(dialect=postgresql.dialect())).split()
         )

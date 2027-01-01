@@ -3,6 +3,7 @@ from uuid import UUID
 import httpx
 from sqlalchemy import exists, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.chat.domain.entities.chat_reference import ChatReference
 from app.chat.infrastructure.llm.chat_model_error import ChatModelError
@@ -24,6 +25,18 @@ FRENCH = literal_column("'french'::regconfig")
 def _chunk_tsvector():
     """Même expression que l'index GIN ix_chunk_text_fts (migration 0008)."""
     return func.to_tsvector(FRENCH, DocumentChunk.text)
+
+
+def _latest_version():
+    """Seule la dernière version indexée d'un document est interrogée (§5.2) :
+    tant que la nouvelle version n'est pas indexée, l'ancienne reste utilisée."""
+    newer = aliased(Document)
+    return Document.version == (
+        select(func.max(newer.version))
+        .where(newer.resource_id == Document.resource_id)
+        .correlate(Document)
+        .scalar_subquery()
+    )
 
 
 def _not_deleted():
@@ -130,6 +143,7 @@ class SqlAlchemyChatContextRetriever:
             .join(DocumentChunk, DocumentChunk.document_id == Document.id)
             .where(Document.espace_id.in_(allowed_espace_ids))
             .where(_not_deleted())
+            .where(_latest_version())
         )
         if espace_id is not None:
             statement = statement.where(Document.espace_id == espace_id)
