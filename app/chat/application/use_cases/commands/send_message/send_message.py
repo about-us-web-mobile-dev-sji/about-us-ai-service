@@ -99,6 +99,9 @@ class SendMessage:
                 ]
 
         response = await self._model.reply(model_messages)
+        model_name = getattr(self._model, "name", None)
         if references and _is_context_refusal(response):
-            return ChatMessage(role="model", content=response, references=())
-        return ChatMessage(role="model", content=response, references=references)
+            return ChatMessage(role="model", content=response, references=(), model=model_name)
+        return ChatMessage(
+            role="model", content=response, references=references, model=model_name
+        )

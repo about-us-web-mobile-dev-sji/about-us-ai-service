@@ -90,6 +90,10 @@ class EmptyContextRetriever(FakeContextRetriever):
         return ()
 
 
+class NamedChatModel(FakeChatModel):
+    name = "gemini-test"
+
+
 class ChatEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self.environment = patch.dict(
@@ -152,6 +156,19 @@ class ChatEndpointTests(unittest.TestCase):
             response.json(),
             {"message": {"role": "model", "content": "Réponse de test"}},
         )
+
+    def test_reports_the_model_that_generated_the_answer(self) -> None:
+        response = self.post(
+            {
+                "messages": [{"role": "user", "content": "Question"}],
+                "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+            },
+            model=NamedChatModel(),
+            retriever=FakeContextRetriever(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["model"], "gemini-test")
 
     def test_requires_internal_authentication(self) -> None:
         response = self.post(
