@@ -25,6 +25,10 @@ def _is_context_refusal(content: str) -> bool:
     return any(re.search(pattern, normalized) for pattern in _REFUSAL_PATTERNS)
 
 
+def _no_evidence_answer() -> ChatMessage:
+    return ChatMessage(role="model", content=NO_CONTEXT_ANSWER, references=())
+
+
 class SendMessage:
     def __init__(
         self,
@@ -45,7 +49,11 @@ class SendMessage:
     ) -> ChatMessage:
         references = ()
         model_messages = messages
-        if self._context_retriever is not None and not no_context:
+        if self._context_retriever is not None:
+            # Mode RAG : sans passage récupéré dans le périmètre, aucune réponse n'est
+            # générée. Le modèle n'a donc rien à inventer (cahier des charges §4.2, §9).
+            if no_context:
+                return _no_evidence_answer()
             if not allowed_espace_ids:
                 raise ValueError("allowed_espace_ids must not be empty")
             latest_user_message = next(
@@ -59,6 +67,9 @@ class SendMessage:
                     espace_id=espace_id,
                     resource_ids=resource_ids,
                 )
+
+            if not references:
+                return _no_evidence_answer()
 
         if references:
             context = "\n\n".join(

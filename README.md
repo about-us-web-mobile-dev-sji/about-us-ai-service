@@ -36,11 +36,13 @@ Sans `allowedEspaceIds` ni `noContext: true`, l'API répond `422` (fail closed).
 appel direct avec le jeton interne ne peut pas lire de documents hors de ce périmètre :
 la requête SQL applique toujours `document.espace_id IN (allowedEspaceIds)`, en
 intersection avec `espaceId` et `resourceIds` si fournis. Si `espaceId` ou l'un des
-`resourceIds` est hors périmètre, aucune référence n'est récupérée et le modèle répond
-sans contexte RAG (`200` sans `references`).
+`resourceIds` est hors périmètre, aucune référence n'est récupérée et la réponse est la
+formule d'incertitude (`200` sans `references`).
 
-Pour répondre sans aucun contexte RAG (utilisateur sans espace, ou filtre refusé par
-NestJS), envoyer `noContext: true` : la récupération est alors totalement ignorée.
+**Pas de preuve, pas de réponse inventée.** Avec `noContext: true` (utilisateur sans
+espace, ou filtre refusé par NestJS), ou quand aucun passage n'est trouvé dans le
+périmètre, le modèle n'est pas appelé : la réponse est exactement « Le contexte ne
+permet pas de répondre à cette question. », sans `references`.
 
 ```json
 {
