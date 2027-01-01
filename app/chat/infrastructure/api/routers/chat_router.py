@@ -61,4 +61,5 @@ async def chat(
             if message.references
             else None
         ),
+        model=message.model,
     )

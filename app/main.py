@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.document.infrastructure.api.routers.resources_router import (
     router as resources_router,
 )
+from app.chat.infrastructure.api.routers.search_router import router as search_router
 from app.document.infrastructure.api.routers.local_upload_router import (
     router as local_upload_router,
 )
@@ -35,6 +36,7 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(resources_router)
 app.include_router(local_upload_router)
 app.include_router(chat_router)
+app.include_router(search_router)
 
 
 @app.get("/health", include_in_schema=False)

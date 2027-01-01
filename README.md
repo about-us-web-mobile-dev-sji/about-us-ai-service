@@ -61,6 +61,29 @@ où chaque référence contient `resourceId`, `espaceId`, `version`, `page`, `te
 et `nom` (nom du fichier importé, si renseigné). Si le modèle répond que le contexte ne
 permet pas de répondre, `references` est omis : aucun passage n'est exposé.
 
+## Recherche hybride et recherche directe
+
+Le chat et la recherche directe utilisent la même recherche hybride, toujours
+limitée aux espaces autorisés : les 20 meilleurs passages par similarité vectorielle
+(`chunk.embedding`) et les 20 meilleurs en plein texte français
+(`to_tsvector('french', text) @@ websearch_to_tsquery(...)`, classés par `ts_rank_cd`)
+sont fusionnés par Reciprocal Rank Fusion (k = 60). Un passage trouvé par les deux
+recherches remonte devant les autres. Migration `0008_chunk_fulltext_index` (index GIN).
+
+`POST /search` (jeton Bearer) : `{"query": "...", "allowedEspaceIds": [...],
+"espaceId": "... (optionnel)", "limit": 10}` (1 à 20) renvoie
+`{"results": [...]}`, au même format que `references` du chat.
+## Citations
+
+Les passages sont numérotés `[1]`, `[2]`… dans le contexte, et le modèle doit citer
+après chaque affirmation le ou les numéros qui la justifient. Après génération :
+
+- seules les références réellement citées sont renvoyées, renumérotées dans l'ordre
+  de leur première citation (le texte est réécrit en conséquence) ;
+- un marqueur qui ne renvoie à aucun passage fourni est retiré ;
+- une réponse sans aucune citation valide n'est pas diffusée : la formule
+  d'incertitude la remplace.
+
 ## Recevoir un document à indexer
 
 NestJS envoie un `POST /internal/resources` (en-tête `Authorization: Bearer <jeton>`)
@@ -116,6 +139,21 @@ Codes de retour pour NestJS :
 La table `resource_event_inbox` sert de file d'attente (elle garde son ancien nom pour
 éviter une migration). Les demandes créées avec l'ancien format (`storageKey`) sont
 marquées `failed` par le worker : les renvoyer avec un lien.
+
+## État de traitement des documents
+
+`POST /internal/resources/statuses` (jeton Bearer) avec `{"resourceIds": [...]}` (1 à 200)
+renvoie l'état de la dernière demande de chaque ressource :
+`{"statuses": {"<id>": {"status": "indexed", "version": 2, "attempts": 1, "error": null}}}`.
+
+| status | Sens |
+| --- | --- |
+| `pending` | reçu, en attente du worker |
+| `processing` | téléchargement, OCR, découpage et vectorisation en cours |
+| `indexed` | disponible pour le chat |
+| `failed` | échec définitif ou après 5 tentatives (`error` : les 300 premiers caractères) |
+| `deleted` | retiré de l'index |
+| `unknown` | jamais reçu |
 
 ## Retirer un document de l'index
 
