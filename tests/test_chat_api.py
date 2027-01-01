@@ -1,5 +1,6 @@
 import os
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 from uuid import UUID
 
@@ -46,7 +47,7 @@ class CapturingChatModel:
 
     async def reply(self, messages: list[ChatMessage]) -> str:
         self.messages = messages
-        return "Réponse contextualisée"
+        return "Réponse contextualisée [1]."
 
 
 class FakeContextRetriever:
@@ -92,6 +93,15 @@ class EmptyContextRetriever(FakeContextRetriever):
 
 class NamedChatModel(FakeChatModel):
     name = "gemini-test"
+
+    async def reply(self, messages: list[ChatMessage]) -> str:
+        return "Réponse [1]."
+
+
+class TwoPassagesRetriever(FakeContextRetriever):
+    async def retrieve(self, query: str, **kwargs):
+        first, = await super().retrieve(query, **kwargs)
+        return (first, replace(first, page=7, text="Horaires"))
 
 
 class ChatEndpointTests(unittest.TestCase):
@@ -293,6 +303,37 @@ class ChatEndpointTests(unittest.TestCase):
         )
         self.assertEqual(response.json()["references"][0]["page"], 3)
         self.assertEqual(response.json()["references"][0]["nom"], "Règlement.pdf")
+
+    def test_keeps_only_cited_references_in_citation_order(self) -> None:
+        retriever = TwoPassagesRetriever()
+        response = self.post(
+            {
+                "messages": [{"role": "user", "content": "Question"}],
+                "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+            },
+            model=FixedAnswerChatModel("Les cours commencent à 8 h [2]. Fin à 17 h [2][9]."),
+            retriever=retriever,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["message"]["content"], "Les cours commencent à 8 h [1]. Fin à 17 h [1].")
+        self.assertEqual([r["page"] for r in body["references"]], [7])
+
+    def test_an_answer_without_any_valid_citation_is_not_delivered(self) -> None:
+        response = self.post(
+            {
+                "messages": [{"role": "user", "content": "Question"}],
+                "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+            },
+            model=FixedAnswerChatModel("Réponse inventée sans source [4]."),
+            retriever=FakeContextRetriever(),
+        )
+
+        self.assertEqual(
+            response.json(),
+            {"message": {"role": "model", "content": NO_CONTEXT_ANSWER}},
+        )
 
     def test_context_refusal_omits_references(self) -> None:
         for answer in (

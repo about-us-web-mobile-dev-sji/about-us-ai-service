@@ -61,6 +61,17 @@ où chaque référence contient `resourceId`, `espaceId`, `version`, `page`, `te
 et `nom` (nom du fichier importé, si renseigné). Si le modèle répond que le contexte ne
 permet pas de répondre, `references` est omis : aucun passage n'est exposé.
 
+## Citations
+
+Les passages sont numérotés `[1]`, `[2]`… dans le contexte, et le modèle doit citer
+après chaque affirmation le ou les numéros qui la justifient. Après génération :
+
+- seules les références réellement citées sont renvoyées, renumérotées dans l'ordre
+  de leur première citation (le texte est réécrit en conséquence) ;
+- un marqueur qui ne renvoie à aucun passage fourni est retiré ;
+- une réponse sans aucune citation valide n'est pas diffusée : la formule
+  d'incertitude la remplace.
+
 ## Recevoir un document à indexer
 
 NestJS envoie un `POST /internal/resources` (en-tête `Authorization: Bearer <jeton>`)
