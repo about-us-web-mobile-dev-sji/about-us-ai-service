@@ -36,6 +36,8 @@ class Document(Base):
     )
     storage_key: Mapped[str] = mapped_column(String(1024), nullable=False)
     nom: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Langue détectée du texte : fr, en ou und (indéterminée).
+    langue: Mapped[str | None] = mapped_column(String(8), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     page_count: Mapped[int] = mapped_column(Integer, nullable=False)
     indexed_at: Mapped[datetime] = mapped_column(

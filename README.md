@@ -220,6 +220,12 @@ texte seul. Le texte obtenu suit ensuite le même chemin que le texte natif
   les embeddings : à lire avant d'indexer des documents sensibles.
 - Le texte lu par un modèle peut contenir des erreurs de transcription.
 
+## Langue
+
+À l'indexation, la langue du document est détectée (mots-outils du français et de
+l'anglais, sans dépendance) et stockée dans `document.langue` : `fr`, `en` ou `und`
+(indéterminée, texte trop court ou ambigu). Migration `0009_add_document_language`.
+
 ## Embeddings
 
 Chaque passage reçoit un vecteur de **1536 dimensions**, stocké dans
