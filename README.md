@@ -197,7 +197,7 @@ Pour dessiner sur un affichage de `W x H` pixels : `x = gauche * W`,
 `y = haut * H`. `boxes` vaut `NULL` quand les positions sont inconnues (page
 PDF tournée, texte natif à encodage inhabituel). L'extracteur lit le texte
 natif des PDF avec PDFium ; les pages scannées et les images passent par l'OCR
-(voir ci-dessous) et n'ont pas de coordonnées.
+(voir ci-dessous), avec la zone de chaque ligne.
 
 Appliquer la migration `0004_chunk_boxes` (`alembic upgrade head`). Les documents
 déjà indexés n'ont pas de coordonnées tant qu'ils ne sont pas réindexés.
@@ -212,7 +212,9 @@ texte seul. Le texte obtenu suit ensuite le même chemin que le texte natif
 (passages, embeddings, `chunk`).
 
 - `APP_OCR_MODEL` : modèle multimodal, `gemini-3.8-flash` par défaut.
-- Les passages issus de l'OCR ont `boxes = NULL` : pas de surlignage sur ces pages.
+- L'OCR renvoie aussi la zone de chaque ligne (`box_2d` en millièmes de la page, réponse JSON
+  structurée) : les passages des pages scannées et des images ont donc des `boxes` pour le
+  surlignage. Si la réponse structurée est inexploitable, le texte seul est gardé, sans zones.
 - Au plus 50 pages scannées par document ; au-delà, échec définitif. Les pages sont
   lues une par une ; sur 429, même attente que pour les embeddings. Si une erreur
   temporaire survient en cours de document, la demande est retentée en entier.
