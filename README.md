@@ -205,7 +205,7 @@ déjà indexés n'ont pas de coordonnées tant qu'ils ne sont pas réindexés.
 ## OCR (PDF scannés et images)
 
 Une page PDF est envoyée à l'OCR quand son texte natif fait moins de 10 caractères.
-Un fichier PNG, JPEG ou WebP est lu directement. L'OCR utilise l'API **Gemini**
+Un fichier PNG, JPEG, HEIC (photo d'iPhone), HEIF ou WebP est lu directement, sans conversion. L'OCR utilise l'API **Gemini**
 (`generateContent`, REST direct) avec la même clé que les embeddings : la page,
 extraite en PDF d'une seule page, est transmise en base64 et le modèle renvoie le
 texte seul. Le texte obtenu suit ensuite le même chemin que le texte natif
