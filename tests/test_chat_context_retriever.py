@@ -6,6 +6,7 @@ from sqlalchemy.dialects import postgresql
 
 from app.chat.infrastructure.persistence.sqlalchemy_chat_context_retriever import (
     SqlAlchemyChatContextRetriever,
+    reciprocal_rank_fusion,
 )
 from app.document.infrastructure.persistence.orm.document import Document
 
@@ -86,11 +87,18 @@ class SqlAlchemyChatContextRetrieverTests(unittest.TestCase):
         self.assertEqual(references[0].nom, "Règlement.pdf")
         self.assertEqual(references[0].text, "Texte autorisé")
         self.assertEqual(embedder.calls, 1)
-        self.assertEqual(len(session.statements), 1)
-        self.assertIn(
-            f"document.espace_id IN ('{ALLOWED_A}', '{ALLOWED_B}')",
-            where_sql(session.statements[0]),
+        # Recherche vectorielle puis lexicale, chacune filtrée par le périmètre.
+        self.assertEqual(len(session.statements), 2)
+        for statement in session.statements:
+            self.assertIn(
+                f"document.espace_id IN ('{ALLOWED_A}', '{ALLOWED_B}')",
+                where_sql(statement),
+            )
+        lexical = " ".join(
+            str(session.statements[1].compile(dialect=postgresql.dialect())).split()
         )
+        self.assertIn("to_tsvector('french'::regconfig, chunk.text) @@ websearch_to_tsquery", lexical)
+        self.assertIn("ORDER BY ts_rank_cd(", lexical)
         full_sql = " ".join(
             str(session.statements[0].compile(dialect=postgresql.dialect())).split()
         )
@@ -153,19 +161,37 @@ class SqlAlchemyChatContextRetrieverTests(unittest.TestCase):
         )
 
         self.assertEqual(embedder.calls, 1)
-        self.assertEqual(len(session.statements), 2)
-        main_where = where_sql(session.statements[1])
-        self.assertIn(
-            f"document.espace_id IN ('{ALLOWED_A}', '{ALLOWED_B}')", main_where
-        )
-        self.assertIn(f"document.espace_id = '{ALLOWED_A}'", main_where)
-        self.assertIn(f"document.resource_id IN ('{RESOURCE_IN}')", main_where)
+        self.assertEqual(len(session.statements), 3)
+        for statement in session.statements[1:]:
+            main_where = where_sql(statement)
+            self.assertIn(
+                f"document.espace_id IN ('{ALLOWED_A}', '{ALLOWED_B}')", main_where
+            )
+            self.assertIn(f"document.espace_id = '{ALLOWED_A}'", main_where)
+            self.assertIn(f"document.resource_id IN ('{RESOURCE_IN}')", main_where)
 
     def test_fails_closed_on_empty_scope(self):
         retriever = SqlAlchemyChatContextRetriever(FakeSession(), FakeEmbedder())
 
         with self.assertRaises(ValueError):
             await_result(retriever.retrieve("Question", allowed_espace_ids=()))
+
+
+class ReciprocalRankFusionTests(unittest.TestCase):
+    def passage(self, name: str):
+        return SimpleNamespace(id=name, resource_id=RESOURCE_IN, page_number=1, text=name)
+
+    def test_a_passage_found_by_both_searches_comes_first(self):
+        a, b, c, d = (self.passage(name) for name in "abcd")
+
+        fused = reciprocal_rank_fusion([a, b, c], [d, c])
+
+        self.assertEqual([row.id for row in fused], ["c", "a", "d", "b"])
+
+    def test_keeps_a_single_ranking_in_order(self):
+        rows = [self.passage(name) for name in "xyz"]
+
+        self.assertEqual(reciprocal_rank_fusion(rows, []), rows)
 
 
 def await_result(coroutine):
