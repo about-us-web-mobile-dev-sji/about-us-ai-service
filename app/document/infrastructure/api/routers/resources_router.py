@@ -1,7 +1,11 @@
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 
+from app.document.application.use_cases.commands.delete_resource.delete_resource import (
+    DeleteResource,
+)
 from app.document.application.use_cases.commands.register_indexing_request.register_indexing_request import (
     RegisterIndexingRequest,
 )
@@ -10,6 +14,7 @@ from app.document.domain.exceptions.indexing_request_conflict import (
     IndexingRequestConflict,
 )
 from app.document.infrastructure.api.dependencies import (
+    get_delete_resource,
     get_register_indexing_request,
 )
 from app.document.infrastructure.api.dto.resource_index_request import (
@@ -55,3 +60,18 @@ async def register_resource(
     return ResourceReceipt(
         resource_id=request.resource_id, version=request.version, status=output.status
     )
+
+
+@router.delete(
+    "/internal/resources/{resource_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={401: {"description": "Jeton interne absent ou invalide"}},
+)
+async def delete_resource(
+    resource_id: UUID,
+    _: Annotated[None, Depends(authenticate_internal_service)],
+    use_case: Annotated[DeleteResource, Depends(get_delete_resource)],
+) -> Response:
+    """Retire la ressource de l'index ; ses passages ne sont plus récupérés. Idempotent."""
+    await use_case.execute(resource_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -16,6 +16,7 @@ from app.document.domain.entities.indexing_request import IndexingRequest
 from app.document.domain.exceptions.indexing_errors import (
     UnsupportedFileType,
 )
+from app.document.infrastructure.persistence.orm.deleted_resource import DeletedResource  # noqa: F401
 from app.document.infrastructure.persistence.orm.document import Document
 from app.document.infrastructure.persistence.orm.document_chunk import DocumentChunk
 from app.document.infrastructure.persistence.orm.resource_event_inbox import (
@@ -271,7 +272,7 @@ class IndexingInfrastructureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(ResourceEventInbox.metadata, Base.metadata)
         self.assertEqual(
             set(Base.metadata.tables),
-            {"chunk", "document", "resource_event_inbox"},
+            {"chunk", "deleted_resource", "document", "resource_event_inbox"},
         )
 
     async def test_passage_index_replaces_existing_chunks(self) -> None:
