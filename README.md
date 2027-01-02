@@ -38,11 +38,17 @@ la requête SQL applique toujours `document.espace_id IN (allowedEspaceIds)`, en
 intersection avec `espaceId` et `resourceIds` si fournis. Si `espaceId` ou l'un des
 `resourceIds` est hors périmètre, aucune référence n'est récupérée et le modèle répond
 sans contexte RAG (`200` avec le message de repli, sans `references`). Si la recherche
-ne trouve aucun extrait, le modèle n'est pas appelé et le même message de repli est renvoyé.
+ne trouve aucun extrait, le modèle n'est pas appelé et le même message de repli est
+renvoyé.
 
 Pour répondre sans aucun contexte RAG (utilisateur sans espace, ou filtre refusé par
 NestJS), envoyer `noContext: true` : la récupération est ignorée et le message de repli
 est renvoyé; le modèle ne répond jamais librement sans contexte.
+
+**Pas de preuve, pas de réponse inventée.** Avec `noContext: true` (utilisateur sans
+espace, ou filtre refusé par NestJS), ou quand aucun passage n'est trouvé dans le
+périmètre, le modèle n'est pas appelé : la réponse est exactement « Le contexte ne
+permet pas de répondre à cette question. », sans `references`.
 
 ```json
 {
@@ -57,10 +63,34 @@ est renvoyé; le modèle ne répond jamais librement sans contexte.
 
 `espaceId` (optionnel) et `resourceIds` (optionnel) affinent la recherche dans le
 périmètre. `generateTitle: true` ajoute un titre de conversation proposé par le modèle.
-Réponse : `{"message": {"role": "model", "content": "..."}, "references": [...], "title": "..."}`,
+Réponse : `{"message": {"role": "model", "content": "..."}, "references": [...], "title": "...", "model": "..."}`,
 où chaque référence contient `resourceId`, `espaceId`, `version`, `page`, `text`, `boxes`
-et `nom` (nom du fichier importé, si renseigné). Si le modèle répond que le contexte ne
-permet pas de répondre, `references` est omis : aucun passage n'est exposé.
+et `nom` (nom du fichier importé, si renseigné). `model` indique le modèle ayant généré
+la réponse. Si le modèle répond que le contexte ne permet pas de répondre, `references`
+est omis : aucun passage n'est exposé.
+
+## Recherche hybride et recherche directe
+
+Le chat et la recherche directe utilisent la même recherche hybride, toujours
+limitée aux espaces autorisés : les 20 meilleurs passages par similarité vectorielle
+(`chunk.embedding`) et les 20 meilleurs en plein texte français
+(`to_tsvector('french', text) @@ websearch_to_tsquery(...)`, classés par `ts_rank_cd`)
+sont fusionnés par Reciprocal Rank Fusion (k = 60). Un passage trouvé par les deux
+recherches remonte devant les autres. Migration `0008_chunk_fulltext_index` (index GIN).
+
+`POST /search` (jeton Bearer) : `{"query": "...", "allowedEspaceIds": [...],
+"espaceId": "... (optionnel)", "limit": 10}` (1 à 20) renvoie
+`{"results": [...]}`, au même format que `references` du chat.
+## Citations
+
+Les passages sont numérotés `[1]`, `[2]`… dans le contexte, et le modèle doit citer
+après chaque affirmation le ou les numéros qui la justifient. Après génération :
+
+- seules les références réellement citées sont renvoyées, renumérotées dans l'ordre
+  de leur première citation (le texte est réécrit en conséquence) ;
+- un marqueur qui ne renvoie à aucun passage fourni est retiré ;
+- une réponse sans aucune citation valide n'est pas diffusée : la formule
+  d'incertitude la remplace.
 
 ## Recevoir un document à indexer
 
@@ -118,6 +148,33 @@ La table `resource_event_inbox` sert de file d'attente (elle garde son ancien no
 éviter une migration). Les demandes créées avec l'ancien format (`storageKey`) sont
 marquées `failed` par le worker : les renvoyer avec un lien.
 
+## État de traitement des documents
+
+`POST /internal/resources/statuses` (jeton Bearer) avec `{"resourceIds": [...]}` (1 à 200)
+renvoie l'état de la dernière demande de chaque ressource :
+`{"statuses": {"<id>": {"status": "indexed", "version": 2, "attempts": 1, "error": null}}}`.
+
+| status | Sens |
+| --- | --- |
+| `pending` | reçu, en attente du worker |
+| `processing` | téléchargement, OCR, découpage et vectorisation en cours |
+| `indexed` | disponible pour le chat |
+| `failed` | échec définitif ou après 5 tentatives (`error` : les 300 premiers caractères) |
+| `deleted` | retiré de l'index |
+| `unknown` | jamais reçu |
+
+## Retirer un document de l'index
+
+Quand NestJS supprime une ressource, il appelle `DELETE /internal/resources/{resourceId}`
+(même jeton Bearer). Le service répond `204`, et l'appel est idempotent :
+
+- la ressource est inscrite dans `deleted_resource` ; la recherche du chat exclut
+  toujours ses passages, même si une indexation en cours les réécrit ensuite ;
+- ses demandes d'indexation encore `pending` passent à `failed` ;
+- ses lignes `document` et `chunk` sont supprimées.
+
+Appliquer la migration `0007_add_deleted_resource` (`alembic upgrade head`).
+
 ## Indexation dans le processus API
 
 Avec `APP_RUN_WORKER_IN_API=true`, l'API démarre automatiquement la boucle
@@ -162,7 +219,7 @@ Pour dessiner sur un affichage de `W x H` pixels : `x = gauche * W`,
 `y = haut * H`. `boxes` vaut `NULL` quand les positions sont inconnues (page
 PDF tournée, texte natif à encodage inhabituel). L'extracteur lit le texte
 natif des PDF avec PDFium ; les pages scannées et les images passent par l'OCR
-(voir ci-dessous) et n'ont pas de coordonnées.
+(voir ci-dessous), avec la zone de chaque ligne.
 
 Appliquer la migration `0004_chunk_boxes` (`alembic upgrade head`). Les documents
 déjà indexés n'ont pas de coordonnées tant qu'ils ne sont pas réindexés.
@@ -170,20 +227,28 @@ déjà indexés n'ont pas de coordonnées tant qu'ils ne sont pas réindexés.
 ## OCR (PDF scannés et images)
 
 Une page PDF est envoyée à l'OCR quand son texte natif fait moins de 10 caractères.
-Un fichier PNG, JPEG ou WebP est lu directement. L'OCR utilise l'API **Gemini**
+Un fichier PNG, JPEG, HEIC (photo d'iPhone), HEIF ou WebP est lu directement, sans conversion. L'OCR utilise l'API **Gemini**
 (`generateContent`, REST direct) avec la même clé que les embeddings : la page,
 extraite en PDF d'une seule page, est transmise en base64 et le modèle renvoie le
 texte seul. Le texte obtenu suit ensuite le même chemin que le texte natif
 (passages, embeddings, `chunk`).
 
 - `APP_OCR_MODEL` : modèle multimodal, `gemini-3.8-flash` par défaut.
-- Les passages issus de l'OCR ont `boxes = NULL` : pas de surlignage sur ces pages.
+- L'OCR renvoie aussi la zone de chaque ligne (`box_2d` en millièmes de la page, réponse JSON
+  structurée) : les passages des pages scannées et des images ont donc des `boxes` pour le
+  surlignage. Si la réponse structurée est inexploitable, le texte seul est gardé, sans zones.
 - Au plus 50 pages scannées par document ; au-delà, échec définitif. Les pages sont
   lues une par une ; sur 429, même attente que pour les embeddings. Si une erreur
   temporaire survient en cours de document, la demande est retentée en entier.
 - Le contenu envoyé à Google est soumis aux mêmes conditions d'utilisation que pour
   les embeddings : à lire avant d'indexer des documents sensibles.
 - Le texte lu par un modèle peut contenir des erreurs de transcription.
+
+## Langue
+
+À l'indexation, la langue du document est détectée (mots-outils du français et de
+l'anglais, sans dépendance) et stockée dans `document.langue` : `fr`, `en` ou `und`
+(indéterminée, texte trop court ou ambigu). Migration `0009_add_document_language`.
 
 ## Embeddings
 

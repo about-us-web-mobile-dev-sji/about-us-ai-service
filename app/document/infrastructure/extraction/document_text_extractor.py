@@ -13,7 +13,10 @@ from app.document.domain.ports.ocr_engine import OcrEngine
 from app.document.domain.ports.text_extractor import TextExtractor
 
 PDF_MIME_TYPE = "application/pdf"
-IMAGE_MIME_TYPES = {"image/png", "image/jpeg", "image/webp"}
+# JPEG, PNG et HEIC (photos d'iPhone) sont lus tels quels par l'OCR Gemini, sans
+# conversion ; WebP et HEIF aussi (cahier des charges §4.1).
+IMAGE_MIME_TYPES = {"image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"}
+MIME_ALIASES = {"image/jpg": "image/jpeg", "image/pjpeg": "image/jpeg"}
 MAX_PAGES = 200  # garde-fou : un énorme scan ne doit pas bloquer le worker
 MIN_NATIVE_CHARS = 10  # en dessous, la page est considérée comme scannée
 MAX_OCR_PAGES = 50  # garde-fou : chaque page scannée est un appel à l'API d'OCR
@@ -27,11 +30,12 @@ class DocumentTextExtractor(TextExtractor):
         self._ocr = ocr
 
     async def extract(self, content: bytes, mime_type: str) -> list[PageText]:
+        mime_type = MIME_ALIASES.get(mime_type.lower(), mime_type.lower())
         if mime_type == PDF_MIME_TYPE:
             pages = await asyncio.to_thread(self._from_pdf, content)
             return await self._ocr_scanned_pages(content, pages)
         if mime_type in IMAGE_MIME_TYPES and self._ocr is not None:
-            return [PageText(page=1, text=await self._ocr.read_text(content, mime_type))]
+            return [await self._ocr_page(1, content, mime_type)]
         raise UnsupportedFileType(f"Unsupported file type: {mime_type}")
 
     async def _ocr_scanned_pages(
@@ -51,9 +55,22 @@ class DocumentTextExtractor(TextExtractor):
         result = list(pages)
         for index in scanned:  # une page à la fois : respecte les limites de l'API
             page_pdf = await asyncio.to_thread(self._page_as_pdf, content, index)
-            text = await self._ocr.read_text(page_pdf, PDF_MIME_TYPE)
-            result[index] = PageText(page=index + 1, text=text)
+            result[index] = await self._ocr_page(index + 1, page_pdf, PDF_MIME_TYPE)
         return result
+
+    async def _ocr_page(self, page: int, content: bytes, mime_type: str) -> PageText:
+        """Lit une page par OCR ; garde la zone de chaque ligne quand le moteur la donne."""
+        read_lines = getattr(self._ocr, "read_lines", None)
+        if read_lines is None:
+            return PageText(page=page, text=await self._ocr.read_text(content, mime_type))
+        lines = [line for line in await read_lines(content, mime_type) if line.text.strip()]
+        text = "\n".join(line.text for line in lines)
+        if not lines or any(line.box is None for line in lines):
+            return PageText(page=page, text=text)
+        # Un mot par mot du texte, chacun avec la zone de sa ligne : le découpage
+        # en passages retrouve ainsi les lignes de chaque passage.
+        words = tuple(Word(token, line.box) for line in lines for token in line.text.split())
+        return PageText(page=page, text=text, words=words)
 
     @staticmethod
     def _page_as_pdf(content: bytes, index: int) -> bytes:

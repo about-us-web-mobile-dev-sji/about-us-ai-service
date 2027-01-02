@@ -4,6 +4,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.document.domain.entities.passage import Passage
+from app.document.domain.services.language import detect_language
 from app.document.domain.entities.indexing_request import IndexingRequest
 from app.document.domain.ports.passage_index import PassageIndex
 from app.document.infrastructure.persistence.orm.document import Document
@@ -24,6 +25,7 @@ class SqlAlchemyPassageIndex(PassageIndex):
         passages: list[Passage],
         embeddings: list[list[float]],
     ) -> None:
+        langue = detect_language(" ".join(passage.text for passage in passages[:50]))
         document = await self._session.scalar(
             select(Document).where(
                 Document.resource_id == request.resource_id,
@@ -39,6 +41,7 @@ class SqlAlchemyPassageIndex(PassageIndex):
                 nom=request.nom,
                 version=version,
                 page_count=page_count,
+                langue=langue,
             )
             self._session.add(document)
             await self._session.flush()
@@ -48,6 +51,7 @@ class SqlAlchemyPassageIndex(PassageIndex):
             document.storage_key = request.source_location
             document.nom = request.nom
             document.page_count = page_count
+            document.langue = langue
             document.indexed_at = datetime.now(timezone.utc)
 
         await self._session.execute(

@@ -71,4 +71,5 @@ async def chat(
             else None
         ),
         title=title,
+        model=message.model,
     )
