@@ -20,6 +20,7 @@ class ChatRequest(BaseModel):
         default=(), alias="resourceIds", max_length=100
     )
     no_context: bool = Field(default=False, alias="noContext")
+    generate_title: bool = Field(default=False, alias="generateTitle")
 
     @model_validator(mode="after")
     def validate_conversation(self) -> "ChatRequest":

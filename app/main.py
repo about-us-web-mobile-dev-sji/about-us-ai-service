@@ -1,5 +1,7 @@
+import asyncio
+import logging
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -13,7 +15,13 @@ from app.document.infrastructure.api.routers.local_upload_router import (
     router as local_upload_router,
 )
 from app.chat.infrastructure.api.routers.chat_router import router as chat_router
+from app.document.infrastructure.worker import (
+    run_indexing_supervisor,
+    validate_worker_settings,
+)
 from app.shared.infrastructure.settings import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -25,10 +33,24 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     application.state.session_factory = async_sessionmaker(
         engine, expire_on_commit=False
     )
+    worker_task: asyncio.Task[None] | None = None
     try:
+        if settings.run_worker_in_api:
+            validate_worker_settings(settings)
+            logger.info("Starting document indexing worker in the API process")
+            worker_task = asyncio.create_task(
+                run_indexing_supervisor(application.state.session_factory, settings),
+                name="document-indexing-worker",
+            )
         yield
     finally:
-        await engine.dispose()
+        try:
+            if worker_task is not None:
+                worker_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await worker_task
+        finally:
+            await engine.dispose()
 
 
 app = FastAPI(lifespan=lifespan)

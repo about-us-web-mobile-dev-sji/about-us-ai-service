@@ -13,3 +13,4 @@ class ChatResponse(BaseModel):
 
     message: ChatMessageResponse
     references: list[ChatReferenceResponse] | None = None
+    title: str | None = None

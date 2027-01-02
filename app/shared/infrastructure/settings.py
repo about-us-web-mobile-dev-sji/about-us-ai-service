@@ -29,6 +29,7 @@ class DatabaseSettings(BaseSettings):
     chat_model: str = "gemini-flash-lite-latest"
     allow_local_test_auth: bool = False
     local_test_upload_dir: Path = Path(".local_test_uploads")
+    run_worker_in_api: bool = False
 
     @model_validator(mode="after")
     def validate_database_configuration(self) -> "DatabaseSettings":

@@ -37,10 +37,12 @@ appel direct avec le jeton interne ne peut pas lire de documents hors de ce pér
 la requête SQL applique toujours `document.espace_id IN (allowedEspaceIds)`, en
 intersection avec `espaceId` et `resourceIds` si fournis. Si `espaceId` ou l'un des
 `resourceIds` est hors périmètre, aucune référence n'est récupérée et le modèle répond
-sans contexte RAG (`200` sans `references`).
+sans contexte RAG (`200` avec le message de repli, sans `references`). Si la recherche
+ne trouve aucun extrait, le modèle n'est pas appelé et le même message de repli est renvoyé.
 
 Pour répondre sans aucun contexte RAG (utilisateur sans espace, ou filtre refusé par
-NestJS), envoyer `noContext: true` : la récupération est alors totalement ignorée.
+NestJS), envoyer `noContext: true` : la récupération est ignorée et le message de repli
+est renvoyé; le modèle ne répond jamais librement sans contexte.
 
 ```json
 {
@@ -54,7 +56,8 @@ NestJS), envoyer `noContext: true` : la récupération est alors totalement igno
 ```
 
 `espaceId` (optionnel) et `resourceIds` (optionnel) affinent la recherche dans le
-périmètre. Réponse : `{"message": {"role": "model", "content": "..."}, "references": [...]}`,
+périmètre. `generateTitle: true` ajoute un titre de conversation proposé par le modèle.
+Réponse : `{"message": {"role": "model", "content": "..."}, "references": [...], "title": "..."}`,
 où chaque référence contient `resourceId`, `espaceId`, `version`, `page`, `text`, `boxes`
 et `nom` (nom du fichier importé, si renseigné). Si le modèle répond que le contexte ne
 permet pas de répondre, `references` est omis : aucun passage n'est exposé.
@@ -63,7 +66,7 @@ permet pas de répondre, `references` est omis : aucun passage n'est exposé.
 
 NestJS envoie un `POST /internal/resources` (en-tête `Authorization: Bearer <jeton>`)
 avec le lien Supabase du fichier. FastAPI enregistre la demande, répond `202`, puis le
-worker télécharge le fichier à ce lien et l'indexe en arrière-plan.
+worker la récupère dans la file et indexe le fichier en arrière-plan.
 
 ```json
 {
@@ -115,12 +118,22 @@ La table `resource_event_inbox` sert de file d'attente (elle garde son ancien no
 éviter une migration). Les demandes créées avec l'ancien format (`storageKey`) sont
 marquées `failed` par le worker : les renvoyer avec un lien.
 
-## Indexation
+## Indexation dans le processus API
 
-Démarrer l'API puis le worker, dans deux processus séparés :
+Avec `APP_RUN_WORKER_IN_API=true`, l'API démarre automatiquement la boucle
+d'indexation au lancement. Quand NestJS envoie le lien, l'API l'enregistre dans la
+file PostgreSQL (`resource_event_inbox`), répond `202`, puis le worker intégré
+télécharge le fichier, l'indexe et réutilise le pool de connexions de l'API.
+Il n'est alors pas nécessaire de lancer une seconde instance du worker.
 
 ```powershell
-uvicorn app.main:app --reload
+uvicorn app.main:app
+```
+
+Le worker intégré est désactivé si `APP_RUN_WORKER_IN_API` n'est pas activé.
+Dans ce cas, l'ancien lancement autonome reste disponible :
+
+```powershell
 python -m app.document.infrastructure.worker
 ```
 
@@ -130,6 +143,10 @@ un embedding par passage et remplace dans une transaction les lignes de `documen
 `chunk`. Une demande est tentée jusqu'à cinq fois avec un délai croissant, puis reste
 `failed` pour inspection. Une demande restée en `processing` après un plantage est
 reprise au bout de 30 minutes.
+
+À l'arrêt de l'API, la boucle intégrée est annulée proprement avant la fermeture du
+pool de connexions. Si la boucle s'arrête sur une erreur temporaire, elle redémarre
+après cinq secondes.
 
 Les erreurs qui se reproduiraient à l'identique (lien refusé ou expiré, fichier trop
 gros, type non pris en charge, PDF corrompu ou chiffré, aucun texte extrait) passent
