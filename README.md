@@ -36,8 +36,14 @@ Sans `allowedEspaceIds` ni `noContext: true`, l'API répond `422` (fail closed).
 appel direct avec le jeton interne ne peut pas lire de documents hors de ce périmètre :
 la requête SQL applique toujours `document.espace_id IN (allowedEspaceIds)`, en
 intersection avec `espaceId` et `resourceIds` si fournis. Si `espaceId` ou l'un des
-`resourceIds` est hors périmètre, aucune référence n'est récupérée et la réponse est la
-formule d'incertitude (`200` sans `references`).
+`resourceIds` est hors périmètre, aucune référence n'est récupérée et le modèle répond
+sans contexte RAG (`200` avec le message de repli, sans `references`). Si la recherche
+ne trouve aucun extrait, le modèle n'est pas appelé et le même message de repli est
+renvoyé.
+
+Pour répondre sans aucun contexte RAG (utilisateur sans espace, ou filtre refusé par
+NestJS), envoyer `noContext: true` : la récupération est ignorée et le message de repli
+est renvoyé; le modèle ne répond jamais librement sans contexte.
 
 **Pas de preuve, pas de réponse inventée.** Avec `noContext: true` (utilisateur sans
 espace, ou filtre refusé par NestJS), ou quand aucun passage n'est trouvé dans le
@@ -56,10 +62,12 @@ permet pas de répondre à cette question. », sans `references`.
 ```
 
 `espaceId` (optionnel) et `resourceIds` (optionnel) affinent la recherche dans le
-périmètre. Réponse : `{"message": {"role": "model", "content": "..."}, "references": [...]}`,
+périmètre. `generateTitle: true` ajoute un titre de conversation proposé par le modèle.
+Réponse : `{"message": {"role": "model", "content": "..."}, "references": [...], "title": "...", "model": "..."}`,
 où chaque référence contient `resourceId`, `espaceId`, `version`, `page`, `text`, `boxes`
-et `nom` (nom du fichier importé, si renseigné). Si le modèle répond que le contexte ne
-permet pas de répondre, `references` est omis : aucun passage n'est exposé.
+et `nom` (nom du fichier importé, si renseigné). `model` indique le modèle ayant généré
+la réponse. Si le modèle répond que le contexte ne permet pas de répondre, `references`
+est omis : aucun passage n'est exposé.
 
 ## Recherche hybride et recherche directe
 
@@ -88,7 +96,7 @@ après chaque affirmation le ou les numéros qui la justifient. Après générat
 
 NestJS envoie un `POST /internal/resources` (en-tête `Authorization: Bearer <jeton>`)
 avec le lien Supabase du fichier. FastAPI enregistre la demande, répond `202`, puis le
-worker télécharge le fichier à ce lien et l'indexe en arrière-plan.
+worker la récupère dans la file et indexe le fichier en arrière-plan.
 
 ```json
 {
@@ -167,12 +175,22 @@ Quand NestJS supprime une ressource, il appelle `DELETE /internal/resources/{res
 
 Appliquer la migration `0007_add_deleted_resource` (`alembic upgrade head`).
 
-## Indexation
+## Indexation dans le processus API
 
-Démarrer l'API puis le worker, dans deux processus séparés :
+Avec `APP_RUN_WORKER_IN_API=true`, l'API démarre automatiquement la boucle
+d'indexation au lancement. Quand NestJS envoie le lien, l'API l'enregistre dans la
+file PostgreSQL (`resource_event_inbox`), répond `202`, puis le worker intégré
+télécharge le fichier, l'indexe et réutilise le pool de connexions de l'API.
+Il n'est alors pas nécessaire de lancer une seconde instance du worker.
 
 ```powershell
-uvicorn app.main:app --reload
+uvicorn app.main:app
+```
+
+Le worker intégré est désactivé si `APP_RUN_WORKER_IN_API` n'est pas activé.
+Dans ce cas, l'ancien lancement autonome reste disponible :
+
+```powershell
 python -m app.document.infrastructure.worker
 ```
 
@@ -182,6 +200,10 @@ un embedding par passage et remplace dans une transaction les lignes de `documen
 `chunk`. Une demande est tentée jusqu'à cinq fois avec un délai croissant, puis reste
 `failed` pour inspection. Une demande restée en `processing` après un plantage est
 reprise au bout de 30 minutes.
+
+À l'arrêt de l'API, la boucle intégrée est annulée proprement avant la fermeture du
+pool de connexions. Si la boucle s'arrête sur une erreur temporaire, elle redémarre
+après cinq secondes.
 
 Les erreurs qui se reproduiraient à l'identique (lien refusé ou expiré, fichier trop
 gros, type non pris en charge, PDF corrompu ou chiffré, aucun texte extrait) passent

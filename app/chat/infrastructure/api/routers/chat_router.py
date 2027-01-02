@@ -1,3 +1,4 @@
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -20,6 +21,7 @@ from app.chat.infrastructure.llm.chat_model_error import ChatModelError
 from app.shared.infrastructure.security import authenticate_internal_service
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.post(
@@ -39,8 +41,9 @@ async def chat(
     use_case: Annotated[SendMessage, Depends(get_send_message)],
 ) -> ChatResponse:
     try:
+        messages = request.to_entities()
         message = await use_case.execute(
-            request.to_entities(),
+            messages,
             allowed_espace_ids=tuple(request.allowed_espace_ids or ()),
             espace_id=request.espace_id,
             resource_ids=request.resource_ids,
@@ -51,6 +54,12 @@ async def chat(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="The chat model could not generate a response",
         ) from error
+    title = None
+    if request.generate_title:
+        try:
+            title = await use_case.generate_title(messages)
+        except ChatModelError:
+            logger.exception("Could not generate the optional conversation title")
     return ChatResponse(
         message=ChatMessageResponse(role=message.role, content=message.content),
         references=(
@@ -61,5 +70,6 @@ async def chat(
             if message.references
             else None
         ),
+        title=title,
         model=message.model,
     )

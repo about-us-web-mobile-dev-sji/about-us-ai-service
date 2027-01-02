@@ -50,6 +50,16 @@ class CapturingChatModel:
         return "Réponse contextualisée [1]."
 
 
+class SequentialChatModel:
+    def __init__(self, responses: list[str]) -> None:
+        self.responses = responses
+        self.messages: list[list[ChatMessage]] = []
+
+    async def reply(self, messages: list[ChatMessage]) -> str:
+        self.messages.append(messages)
+        return self.responses[len(self.messages) - 1]
+
+
 class FakeContextRetriever:
     def __init__(self) -> None:
         self.query = ""
@@ -86,7 +96,7 @@ class FakeContextRetriever:
 
 
 class EmptyContextRetriever(FakeContextRetriever):
-    async def retrieve(self, query: str, **kwargs):
+    async def retrieve(self, *args, **kwargs):
         self.calls += 1
         return ()
 
@@ -164,8 +174,26 @@ class ChatEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.json(),
-            {"message": {"role": "model", "content": "Réponse de test"}},
+            {"message": {"role": "model", "content": NO_CONTEXT_ANSWER}},
         )
+
+    def test_returns_fallback_without_context_and_does_not_call_model(self) -> None:
+        model = CapturingChatModel()
+        response = self.post(
+            {
+                "messages": [{"role": "user", "content": "Question sans source"}],
+                "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+            },
+            model=model,
+            retriever=EmptyContextRetriever(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {"message": {"role": "model", "content": NO_CONTEXT_ANSWER}},
+        )
+        self.assertEqual(model.messages, [])
 
     def test_reports_the_model_that_generated_the_answer(self) -> None:
         response = self.post(
@@ -206,7 +234,7 @@ class ChatEndpointTests(unittest.TestCase):
         )
         self.assertEqual(empty_scope.status_code, 422)
 
-    def test_no_context_answers_with_uncertainty_without_calling_the_model(self) -> None:
+    def test_no_context_returns_fallback_without_calling_model(self) -> None:
         retriever = FakeContextRetriever()
         model = CapturingChatModel()
         response = self.post(
@@ -244,6 +272,7 @@ class ChatEndpointTests(unittest.TestCase):
             response.json(),
             {"message": {"role": "model", "content": NO_CONTEXT_ANSWER}},
         )
+        self.assertEqual(model.messages, [])
 
     def test_requires_last_message_from_user(self) -> None:
         response = self.post(
@@ -257,7 +286,7 @@ class ChatEndpointTests(unittest.TestCase):
 
     def test_maps_provider_errors_to_bad_gateway(self) -> None:
         async def override_send_message():
-            yield SendMessage(FailingChatModel())
+            yield SendMessage(FailingChatModel(), FakeContextRetriever())
 
         app.dependency_overrides[get_send_message] = override_send_message
         with TestClient(app, base_url="http://localhost") as client:
@@ -266,6 +295,7 @@ class ChatEndpointTests(unittest.TestCase):
                 json={
                     "messages": [{"role": "user", "content": "Bonjour"}],
                     "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+                    "resourceIds": [RESOURCE_ID],
                 },
                 headers={"Authorization": f"Bearer {TOKEN}"},
             )
@@ -297,12 +327,36 @@ class ChatEndpointTests(unittest.TestCase):
         self.assertEqual(retriever.resource_ids, (UUID(RESOURCE_ID),))
         self.assertIn("Texte pertinent", model.messages[-1].content)
         self.assertIn("fichier=Règlement.pdf", model.messages[-1].content)
+        self.assertIn("par exemple [1] ou [1][3]", model.messages[-1].content)
+        self.assertIn("n'utilisant que les numéros du contexte", model.messages[-1].content)
         self.assertEqual(
             response.json()["references"][0]["resourceId"],
             RESOURCE_ID,
         )
         self.assertEqual(response.json()["references"][0]["page"], 3)
         self.assertEqual(response.json()["references"][0]["nom"], "Règlement.pdf")
+
+    def test_generates_an_optional_title_from_first_question(self) -> None:
+        model = SequentialChatModel(["Réponse contextualisée", "Titre proposé"])
+        response = self.post(
+            {
+                "messages": [
+                    {"role": "user", "content": "Quelles sont les règles de stage ?"}
+                ],
+                "allowedEspaceIds": [ALLOWED_ESPACE_ID],
+                "generateTitle": True,
+            },
+            model=model,
+            retriever=FakeContextRetriever(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["title"], "Titre proposé")
+        self.assertIn(
+            "Quelles sont les règles de stage ?",
+            model.messages[1][0].content,
+        )
+        self.assertIn("Réponds uniquement par le titre", model.messages[1][0].content)
 
     def test_keeps_only_cited_references_in_citation_order(self) -> None:
         retriever = TwoPassagesRetriever()
