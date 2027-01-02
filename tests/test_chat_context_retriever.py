@@ -175,6 +175,39 @@ class SqlAlchemyChatContextRetrieverTests(unittest.TestCase):
             self.assertIn(f"document.espace_id = '{ALLOWED_A}'", main_where)
             self.assertIn(f"document.resource_id IN ('{RESOURCE_IN}')", main_where)
 
+    def test_vector_search_keeps_only_passages_under_the_max_distance(self):
+        session = FakeSession()
+        retriever = SqlAlchemyChatContextRetriever(session, FakeEmbedder(), max_distance=0.4)
+
+        await_result(retriever.retrieve("pokemon", allowed_espace_ids=(ALLOWED_A,)))
+
+        vector, lexical = (where_sql(statement) for statement in session.statements)
+        self.assertIn("chunk.embedding <=> '[0.1,0.2]') <= 0.4", vector)
+        # La recherche plein texte n'a pas de seuil : un mot exact reste trouvé.
+        self.assertNotIn("<=>", lexical)
+
+    def test_no_max_distance_when_documents_are_chosen(self):
+        session = FakeSession(allowed_resource_ids=[RESOURCE_IN])
+        retriever = SqlAlchemyChatContextRetriever(session, FakeEmbedder(), max_distance=0.4)
+
+        await_result(
+            retriever.retrieve(
+                "Résume ce document",
+                allowed_espace_ids=(ALLOWED_A,),
+                resource_ids=(RESOURCE_IN,),
+            )
+        )
+
+        self.assertNotIn("<= 0.4", where_sql(session.statements[1]))
+
+    def test_max_distance_none_disables_the_threshold(self):
+        session = FakeSession()
+        retriever = SqlAlchemyChatContextRetriever(session, FakeEmbedder(), max_distance=None)
+
+        await_result(retriever.retrieve("pokemon", allowed_espace_ids=(ALLOWED_A,)))
+
+        self.assertNotIn("<=>", where_sql(session.statements[0]))
+
     def test_fails_closed_on_empty_scope(self):
         retriever = SqlAlchemyChatContextRetriever(FakeSession(), FakeEmbedder())
 

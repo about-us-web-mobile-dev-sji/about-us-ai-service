@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -27,9 +27,19 @@ class DatabaseSettings(BaseSettings):
     embedding_model: str = "gemini-embedding-001"
     ocr_model: str = "gemini-3.8-flash"
     chat_model: str = "gemini-flash-lite-latest"
+    # Distance cosinus maximale (0 à 2) d'un passage trouvé par la recherche vectorielle.
+    # APP_SEARCH_MAX_DISTANCE=off (ou vide) : pas de seuil. La recherche plein texte n'a pas de seuil.
+    search_max_distance: float | None = Field(default=0.38, gt=0, le=2)
     allow_local_test_auth: bool = False
     local_test_upload_dir: Path = Path(".local_test_uploads")
     run_worker_in_api: bool = False
+
+    @field_validator("search_max_distance", mode="before")
+    @classmethod
+    def disable_empty_search_threshold(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip().lower() in {"", "off", "none"}:
+            return None
+        return value
 
     @model_validator(mode="after")
     def validate_database_configuration(self) -> "DatabaseSettings":

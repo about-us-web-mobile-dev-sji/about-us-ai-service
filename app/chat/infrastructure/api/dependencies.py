@@ -33,7 +33,9 @@ async def get_send_message(
         settings.gemini_api_key.get_secret_value(),
         settings.embedding_model,
     )
-    retriever = SqlAlchemyChatContextRetriever(session, embedder)
+    retriever = SqlAlchemyChatContextRetriever(
+        session, embedder, max_distance=settings.search_max_distance
+    )
     try:
         yield SendMessage(model, retriever)
     finally:
