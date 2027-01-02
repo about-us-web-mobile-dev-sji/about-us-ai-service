@@ -50,7 +50,10 @@ async def get_search_passages(
         settings.gemini_api_key.get_secret_value(), settings.embedding_model
     )
     try:
-        yield SearchPassages(SqlAlchemyChatContextRetriever(session, embedder))
+        retriever = SqlAlchemyChatContextRetriever(
+            session, embedder, max_distance=settings.search_max_distance
+        )
+        yield SearchPassages(retriever)
     finally:
         await embedder.aclose()
 

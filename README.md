@@ -70,6 +70,15 @@ limitée aux espaces autorisés : les 20 meilleurs passages par similarité vect
 sont fusionnés par Reciprocal Rank Fusion (k = 60). Un passage trouvé par les deux
 recherches remonte devant les autres. Migration `0008_chunk_fulltext_index` (index GIN).
 
+Seuil de pertinence : la partie vectorielle ne garde que les passages dont la distance
+cosinus à la question est au plus `APP_SEARCH_MAX_DISTANCE` (0,40 par défaut, `off`
+pour le retirer). Sans lui, une question hors sujet (« pokemon ») renvoyait quand même
+les passages les moins éloignés. La partie plein texte n'a pas de seuil : un mot
+présent tel quel dans un document est toujours trouvé. Quand le chat porte sur des
+documents choisis (`resourceIds`), le seuil ne s'applique pas. Pour régler la valeur
+sur la base réelle (lecture seule) :
+`python -m scripts.measure_search_distances --relevant "question 1" "question 2"`.
+
 `POST /search` (jeton Bearer) : `{"query": "...", "allowedEspaceIds": [...],
 "espaceId": "... (optionnel)", "limit": 10}` (1 à 20) renvoie
 `{"results": [...]}`, au même format que `references` du chat.

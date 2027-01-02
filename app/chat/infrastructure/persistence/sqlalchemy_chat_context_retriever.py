@@ -19,6 +19,10 @@ from app.document.infrastructure.persistence.orm.document_chunk import DocumentC
 # Candidats pris dans chaque recherche avant fusion ; constante RRF usuelle.
 CANDIDATES = 20
 RRF_K = 60
+# Distance cosinus maximale d'un passage retenu par la recherche vectorielle.
+# Au-delà, le passage est jugé hors sujet (ex. « pokemon » sans document qui en parle).
+# Valeur réglée par APP_SEARCH_MAX_DISTANCE ; None désactive le seuil.
+DEFAULT_MAX_DISTANCE = 0.40
 FRENCH = literal_column("'french'::regconfig")
 
 
@@ -49,9 +53,11 @@ class SqlAlchemyChatContextRetriever:
         self,
         session: AsyncSession,
         embedder: GeminiEmbedder,
+        max_distance: float | None = DEFAULT_MAX_DISTANCE,
     ) -> None:
         self._session = session
         self._embedder = embedder
+        self._max_distance = max_distance
 
     async def retrieve(
         self,
@@ -90,12 +96,18 @@ class SqlAlchemyChatContextRetriever:
                 "The chat context provider could not create a query embedding"
             ) from error
 
+        distance = DocumentChunk.embedding.cosine_distance(query_embedding)
+        vector_query = self._candidates(allowed_espace_ids, espace_id, resource_ids).where(
+            DocumentChunk.embedding.is_not(None)
+        )
+        # Le seuil ne vaut que pour une recherche dans tout le périmètre. Quand le chat
+        # porte sur des documents choisis (« résume ce document »), la question est
+        # souvent loin du texte en distance alors que ces passages sont bien voulus.
+        if self._max_distance is not None and not resource_ids:
+            vector_query = vector_query.where(distance <= self._max_distance)
         vector_rows = (
             await self._session.execute(
-                self._candidates(allowed_espace_ids, espace_id, resource_ids)
-                .where(DocumentChunk.embedding.is_not(None))
-                .order_by(DocumentChunk.embedding.cosine_distance(query_embedding))
-                .limit(max(limit, CANDIDATES))
+                vector_query.order_by(distance).limit(max(limit, CANDIDATES))
             )
         ).all()
         lexical_query = func.websearch_to_tsquery(FRENCH, query)
