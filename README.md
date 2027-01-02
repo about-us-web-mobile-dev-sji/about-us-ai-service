@@ -71,12 +71,14 @@ sont fusionnés par Reciprocal Rank Fusion (k = 60). Un passage trouvé par les 
 recherches remonte devant les autres. Migration `0008_chunk_fulltext_index` (index GIN).
 
 Seuil de pertinence : la partie vectorielle ne garde que les passages dont la distance
-cosinus à la question est au plus `APP_SEARCH_MAX_DISTANCE` (0,40 par défaut, `off`
+cosinus à la question est au plus `APP_SEARCH_MAX_DISTANCE` (0,38 par défaut, `off`
 pour le retirer). Sans lui, une question hors sujet (« pokemon ») renvoyait quand même
 les passages les moins éloignés. La partie plein texte n'a pas de seuil : un mot
 présent tel quel dans un document est toujours trouvé. Quand le chat porte sur des
 documents choisis (`resourceIds`), le seuil ne s'applique pas. Pour régler la valeur
-sur la base réelle (lecture seule) :
+sur la base réelle (lecture seule) ; 0,38 vient d'une mesure du 2 janvier 2027 sur la base
+de prod (3 documents) : questions pertinentes entre 0,19 et 0,35, requêtes hors sujet
+(« pokemon », « football », « recette de crêpes »…) entre 0,40 et 0,43 :
 `python -m scripts.measure_search_distances --relevant "question 1" "question 2"`.
 
 `POST /search` (jeton Bearer) : `{"query": "...", "allowedEspaceIds": [...],

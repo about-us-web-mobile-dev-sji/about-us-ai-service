@@ -29,7 +29,7 @@ class DatabaseSettings(BaseSettings):
     chat_model: str = "gemini-flash-lite-latest"
     # Distance cosinus maximale (0 à 2) d'un passage trouvé par la recherche vectorielle.
     # APP_SEARCH_MAX_DISTANCE=off (ou vide) : pas de seuil. La recherche plein texte n'a pas de seuil.
-    search_max_distance: float | None = Field(default=0.40, gt=0, le=2)
+    search_max_distance: float | None = Field(default=0.38, gt=0, le=2)
     allow_local_test_auth: bool = False
     local_test_upload_dir: Path = Path(".local_test_uploads")
 

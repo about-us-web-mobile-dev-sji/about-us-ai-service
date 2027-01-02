@@ -22,7 +22,7 @@ RRF_K = 60
 # Distance cosinus maximale d'un passage retenu par la recherche vectorielle.
 # Au-delà, le passage est jugé hors sujet (ex. « pokemon » sans document qui en parle).
 # Valeur réglée par APP_SEARCH_MAX_DISTANCE ; None désactive le seuil.
-DEFAULT_MAX_DISTANCE = 0.40
+DEFAULT_MAX_DISTANCE = 0.38
 FRENCH = literal_column("'french'::regconfig")
 
 

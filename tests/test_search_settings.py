@@ -7,7 +7,7 @@ BASE = {"database_url": "postgresql://user:pass@localhost/db"}
 
 class SearchMaxDistanceSettingTests(unittest.TestCase):
     def test_default_threshold(self):
-        self.assertEqual(DatabaseSettings(_env_file=None, **BASE).search_max_distance, 0.40)
+        self.assertEqual(DatabaseSettings(_env_file=None, **BASE).search_max_distance, 0.38)
 
     def test_threshold_is_configurable(self):
         settings = DatabaseSettings(_env_file=None, **BASE, search_max_distance="0.5")
